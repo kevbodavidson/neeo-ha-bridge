@@ -1,0 +1,40 @@
+name: NEEO Bridge
+version: "1.4.0"
+slug: neeo_bridge
+description: Shows your Home Assistant rooms (lights, shades, fans, scripts) on NEEO remotes
+url: https://github.com/jac459/neeo2021onward
+arch:
+  - amd64
+  - aarch64
+init: false
+startup: application
+boot: auto
+host_network: true
+homeassistant_api: true
+options:
+  label: neeo
+  brains: []
+  advertise_ip: ""
+  port: 6336
+  area_overrides: []
+  log_level: info
+  light_style: tile
+  tvs: []
+schema:
+  label: str
+  brains:
+    - str
+  advertise_ip: str?
+  port: port
+  area_overrides:
+    - str
+  log_level: list(debug|info|warning|error)
+  light_style: list(lights|tile)
+  tvs:
+    - name: str
+      remote: str
+      power_on: str?
+      power_off: str?
+      inputs: str?
+      state: str?
+      art_mode: str?

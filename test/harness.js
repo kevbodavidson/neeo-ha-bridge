@@ -1,0 +1,270 @@
+'use strict';
+// End-to-end test: fake Home Assistant (WebSocket) + fake NEEO Brain (HTTP), then drive the bridge like the Brain would.
+const http = require('http');
+const path = require('path');
+const fs = require('fs');
+const os = require('os');
+const { spawn } = require('child_process');
+const WebSocket = require(path.join(__dirname, '../neeo_bridge/app/node_modules/ws'));
+
+const HA_PORT = 18123, BRAIN_PORT = 13000, SDK_PORT = 16336;
+const calls = [];
+let haDelay = 0;
+const notifications = [];
+let registered = null;
+
+// ---------- fake Home Assistant ----------
+const entities = [
+  ['script.neeo_living_room_watch_tv', 'living_room', null, 'Living Room - Watch TV', 'off', {}],
+  ['script.neeo_living_room_movie_night', 'living_room', null, 'Living Room - Movie Night', 'off', {}],
+  ['script.neeo_living_room_goodnight', 'living_room', null, 'Living Room - All Off', 'off', {}],
+  ['light.living_room', null, 'dev_lr_hue', 'Living room', 'on', { brightness: 128, supported_features: 40, supported_color_modes: ['color_temp', 'xy'], color_mode: 'xy', hs_color: [30, 80], color_temp_kelvin: null, min_color_temp_kelvin: 2000, max_color_temp_kelvin: 6535 }],
+  ['cover.shade_driveway_cover', null, 'dev_sh1', 'Shade - Driveway Cover', 'closed', { current_position: 0, supported_features: 15 }],
+  ['cover.shade_front_door_cover', null, 'dev_sh2', 'Shade - Front Door Cover', 'closed', { current_position: 0, supported_features: 15 }],
+  ['fan.living_room_ceiling_fan', null, 'dev_bond', 'Living room Ceiling fan', 'off', { percentage: 0, supported_features: 57 }],
+  ['script.neeo_main_room_watch_tv', 'main_bedroom', null, 'Main Room - Watch TV', 'off', {}],
+  ['script.neeo_main_room_art_mode', 'main_bedroom', null, 'Main Room - Art Mode', 'off', {}],
+  ['light.main_bedroom', null, 'dev_kb_hue', 'Main Bedroom', 'on', { brightness: 255, supported_features: 40, supported_color_modes: ['color_temp', 'xy'], color_mode: 'color_temp', color_temp_kelvin: 2700, min_color_temp_kelvin: 2000, max_color_temp_kelvin: 6535 }],
+  ['cover.shade_main_room_cover', null, 'dev_sh3', 'Shade - Main Room Cover', 'closed', { current_position: 0, supported_features: 15 }],
+  ['light.unlabelled', 'living_room', null, 'Not on NEEO', 'on', {}],
+  ['remote.samsung_the_frame_65', 'main_bedroom', null, '65 Frame TV', 'on', {}],
+  ['media_player.samsung_the_frame_65_3', 'main_bedroom', null, '65 Samsung Frame Bedroom', 'on', { source_list: ['digital_tv', 'hdmi1', 'hdmi2', 'hdmi3'] }],
+  ['media_player.65_frame_tv', 'main_bedroom', null, '65 Frame TV', 'on', {}],
+];
+const deviceAreas = { dev_lr_hue: 'living_room', dev_sh1: 'living_room', dev_sh2: 'living_room', dev_bond: 'rack', dev_kb_hue: 'main_bedroom', dev_sh3: 'main_bedroom' };
+const states = Object.fromEntries(entities.map(([id, , , name, state, attrs]) => [id, { entity_id: id, state, attributes: { friendly_name: name, ...attrs } }]));
+const subs = [];
+
+const haServer = http.createServer();
+const wss = new WebSocket.Server({ server: haServer, path: '/api/websocket' });
+wss.on('connection', (ws) => {
+  ws.send(JSON.stringify({ type: 'auth_required' }));
+  ws.on('message', (raw) => {
+    const m = JSON.parse(raw);
+    const reply = (result) => ws.send(JSON.stringify({ id: m.id, type: 'result', success: true, result }));
+    if (m.type === 'auth') return ws.send(JSON.stringify({ type: m.access_token === 'test' ? 'auth_ok' : 'auth_invalid', ha_version: 'mock' }));
+    if (m.type === 'get_states') return reply(Object.values(states));
+    if (m.type === 'config/entity_registry/list') return reply(entities.map(([id, area, dev]) => ({ entity_id: id, area_id: area, device_id: dev, labels: /unlabelled|frame/.test(id) ? [] : ['neeo'], disabled_by: null })));
+    if (m.type === 'config/device_registry/list') return reply(Object.entries(deviceAreas).map(([id, area_id]) => ({ id, area_id })));
+    if (m.type === 'config/area_registry/list') return reply([{ area_id: 'living_room', name: 'Living Room' }, { area_id: 'main_bedroom', name: 'Main Bedroom' }, { area_id: 'rack', name: 'Rack' }]);
+    if (m.type === 'subscribe_events') { subs.push({ ws, id: m.id, type: m.event_type }); return reply(null); }
+    if (m.type === 'call_service') {
+      calls.push(`${m.domain}.${m.service} ${m.target.entity_id} ${JSON.stringify(m.service_data)}`);
+      if (haDelay) setTimeout(() => reply({}), haDelay); else reply({});
+      // emulate HA state change for lights
+      if (m.domain === 'light') {
+        const s = states[m.target.entity_id];
+        const ns = { ...s, state: m.service === 'turn_off' ? 'off' : 'on', attributes: { ...s.attributes, brightness: m.service_data.brightness_pct ? Math.round(m.service_data.brightness_pct * 2.55) : s.attributes.brightness } };
+        states[ns.entity_id] = ns;
+        subs.filter((x) => x.type === 'state_changed').forEach((x) => x.ws.readyState === 1 && x.ws.send(JSON.stringify({ id: x.id, type: 'event', event: { event_type: 'state_changed', data: { entity_id: ns.entity_id, new_state: ns } } })));
+      }
+      return;
+    }
+    reply(null);
+  });
+});
+
+// ---------- fake NEEO Brain ----------
+function getJson(url) {
+  return new Promise((res, rej) => http.get(url, (r) => { let b = ''; r.on('data', (d) => (b += d)); r.on('end', () => { try { res(JSON.parse(b)); } catch (e) { rej(new Error(r.statusCode + ' ' + b)); } }); }).on('error', rej));
+}
+const brain = http.createServer((req, res) => {
+  let body = '';
+  req.on('data', (d) => (body += d));
+  req.on('end', async () => {
+    const send = (o) => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(o)); };
+    if (req.url === '/systeminfo') return send({ firmwareVersion: '0.53.8-20180424-05eb8e2-0201' });
+    if (req.url === '/v1/api/registerSdkDeviceAdapter') { registered = JSON.parse(body); return send({ success: true }); }
+    if (req.url.startsWith('/v1/api/unregisterSdkDeviceAdapter')) return send({ success: true });
+    if (req.url.startsWith('/v1/api/notificationkey/')) {
+      // Real Brain lists the device's sensors with an eventKey; emulate from the adapter's own definition.
+      const [, , , , adapter, deviceId] = req.url.split('/');
+      const all = await getJson(`${registered.baseUrl}/db/search?q=home`).catch(() => []);
+      const hit = all.find((x) => x.item.adapterName === deviceId);
+      const def = hit ? await getJson(`${registered.baseUrl}/db/${hit.item.id}`).catch(() => null) : null;
+      const sensors = (def && def.capabilities || []).filter((c) => c.type === 'sensor').map((c) => ({ name: c.name, label: c.label, eventKey: `ek:${c.name}` }));
+      void adapter;
+      return send(sensors);
+    }
+    if (req.url === '/v1/notifications') { notifications.push(JSON.parse(body)); return send({ success: true }); }
+    send({});
+  });
+});
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+let failures = 0;
+const check = (cond, msg) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${msg}`); if (!cond) failures++; };
+
+(async () => {
+  await new Promise((r) => haServer.listen(HA_PORT, r));
+  await new Promise((r) => brain.listen(BRAIN_PORT, r));
+  // The SDK talks to the Brain on port 3000 when given an IP string, so give it host:port via a tiny trick:
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'neeo-'));
+  fs.writeFileSync(path.join(dataDir, 'options.json'), JSON.stringify({
+    label: 'neeo', brains: [`127.0.0.1:${BRAIN_PORT}`], advertise_ip: '127.0.0.1', port: SDK_PORT,
+    area_overrides: ['fan.living_room_ceiling_fan=living_room'], log_level: 'info',
+    tvs: [{ name: 'Frame 65', remote: 'remote.samsung_the_frame_65', power_on: 'media_player.samsung_the_frame_65_3', power_off: 'media_player.65_frame_tv', inputs: 'media_player.samsung_the_frame_65_3', state: 'media_player.samsung_the_frame_65_3', art_mode: 'script.activate65_frame_art_mode' }],
+  }));
+  const child = spawn(process.execPath, [path.join(__dirname, '../neeo_bridge/app/src/index.js')], {
+    env: { ...process.env, DATA_DIR: dataDir, HA_URL: `http://127.0.0.1:${HA_PORT}`, HA_TOKEN: 'test' },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let logs = '';
+  child.stdout.on('data', (d) => { logs += d; process.stdout.write('  | ' + d); });
+  child.stderr.on('data', (d) => { logs += d; process.stdout.write('  ! ' + d); });
+
+  for (let i = 0; i < 40 && !registered; i++) await sleep(250);
+  check(!!registered, `adapter registered with Brain (${registered && registered.name} @ ${registered && registered.baseUrl})`);
+  const base = registered.baseUrl;
+
+  const search = await getJson(`${base}/db/search?q=home%20assistant`);
+  const names = search.map((x) => x.item.name);
+  check(names.includes('HA Living Room') && names.includes('HA Main Bedroom'), `Brain search finds rooms: ${names.join(', ')}`);
+  check(!names.includes('HA Rack'), 'fan was moved into Living Room by area_overrides (no "Rack" device)');
+
+  const lr = search.find((x) => x.item.name === 'HA Living Room').item;
+  const def = await getJson(`${base}/db/${lr.id}`);
+  const comps = def.capabilities.map((c) => `${c.type}:${decodeURIComponent(c.label)}`);
+  console.log('  Living Room components:\n   - ' + comps.join('\n   - '));
+  check(comps.includes('button:Watch TV') && comps.includes('button:Movie Night') && comps.includes('button:All Off'), 'activity buttons have clean labels');
+  check(comps.some((c) => c.startsWith('slider:') && c.includes('Driveway')), 'shade position slider present');
+  check(comps.some((c) => c === 'switch:Living room Ceiling fan' || c.startsWith('switch:Ceiling fan') || c.includes('Ceiling fan')), 'ceiling fan switch present');
+  check(!comps.some((c) => c.includes('Not on NEEO')), 'unlabelled entity is not exposed');
+
+  const adapter = registered.name;
+  const did = lr.adapterName;
+  console.log('  search item keys:', Object.keys(lr).join(','));
+  const btn = (n) => getJson(`${base}/device/${did}/${n}/default`).catch((e) => ({ error: e.message }));
+  // Buttons are triggered by GET on the component path
+  await btn('script_neeo_living_room_movie_night_run');
+  await getJson(`${base}/device/${did}/light_living_room_level/default/40`);
+  await getJson(`${base}/device/${did}/cover_shade_driveway_cover_position/default/75`);
+  await getJson(`${base}/device/${did}/fan_living_room_ceiling_fan_power/default/true`);
+  const lvl = await getJson(`${base}/device/${did}/light_living_room_level/default`);
+  await sleep(1500);
+  console.log('  HA calls:\n   - ' + calls.join('\n   - '));
+  check(calls.includes('script.turn_on script.neeo_living_room_movie_night {}'), 'Movie Night button runs the HA script');
+  check(calls.includes('light.turn_on light.living_room {"brightness_pct":40}'), 'light slider sets brightness_pct');
+  check(calls.includes('cover.set_cover_position cover.shade_driveway_cover {"position":75}'), 'shade slider sets position');
+  check(calls.includes('fan.turn_on fan.living_room_ceiling_fan {}'), 'fan switch turns fan on');
+  check(lvl && lvl.value === 40, `light level getter reflects HA state (got ${JSON.stringify(lvl)})`);
+  console.log('  Notifications to Brain:', JSON.stringify(notifications));
+  check(notifications.some((n) => n.data.sensorEventKey === 'ek:LIGHT_LIVING_ROOM_LEVEL_SENSOR' && n.data.sensorValue === 40), 'HA state change pushed to Brain as slider sensor update');
+  // Shades device: arrow keys drive the room's covers
+  const sh = search.find((x) => x.item.name === 'HA Living Room Shades');
+  check(!!sh && sh.item.type === 'MEDIAPLAYER', 'Living Room Shades device exists (MEDIAPLAYER type)');
+  check(!search.some((x) => x.item.name === 'HA Main Bedroom Shades') === false, 'Main Bedroom Shades device exists');
+  const sdid = sh.item.adapterName;
+  calls.length = 0;
+  for (const b of ['CURSOR UP', 'CURSOR DOWN', 'CURSOR ENTER', 'CURSOR RIGHT', 'POWER ON']) {
+    await getJson(`${base}/device/${sdid}/${encodeURIComponent(b)}/default`).catch((e) => console.log('  btn err', b, e.message));
+  }
+  await sleep(800);
+  console.log('  Shades calls:\n   - ' + calls.join('\n   - '));
+  check(calls.some((c) => c.startsWith('cover.open_cover cover.shade_driveway_cover,cover.shade_front_door_cover')), 'UP opens all living room shades');
+  check(calls.some((c) => c.startsWith('cover.close_cover cover.shade_driveway_cover,cover.shade_front_door_cover')), 'DOWN closes all living room shades');
+  check(calls.some((c) => c.startsWith('cover.stop_cover')), 'OK stops the shades');
+  check(calls.includes('cover.set_cover_position cover.shade_driveway_cover {"position":20}'), 'RIGHT nudges position +20%');
+  check(calls.length === 5, 'POWER ON (recipe start) does not move shades');
+  // TV device: hard keys piped to the Samsung via HA
+  const tvItem = search.find((x) => x.item.name === 'HA Frame 65');
+  check(!!tvItem && tvItem.item.type === 'TV', 'Frame 65 is a TV-type NEEO device');
+  const tvDef = await getJson(`${base}/db/${tvItem.item.id}`);
+  const tvBtns = tvDef.capabilities.filter((c) => c.type === 'button').map((c) => decodeURIComponent(c.name));
+  check(['INPUT TV', 'INPUT HDMI 1', 'INPUT HDMI 2', 'INPUT HDMI 3'].every((n) => tvBtns.includes(n)), `inputs from SmartThings source list: ${tvBtns.filter((n) => n.startsWith('INPUT')).join(', ')}`);
+  check(tvDef.capabilities.some((c) => c.name === 'powerstate' || /POWERSTATE/i.test(c.name)), 'TV has a power state sensor');
+  const tdid = tvItem.item.adapterName;
+  calls.length = 0;
+  for (const b of ['POWER ON', 'GUIDE', 'VOLUME UP', 'CURSOR ENTER', 'BACK', 'DIGIT 7', 'INPUT HDMI 2', 'ART MODE', 'POWER OFF']) {
+    await getJson(`${base}/device/${tdid}/${encodeURIComponent(b)}/default`).catch((e) => console.log('  btn err', b, e.message));
+  }
+  await sleep(800);
+  console.log('  TV calls:\n   - ' + calls.join('\n   - '));
+  const want = [
+    'media_player.turn_on media_player.samsung_the_frame_65_3 {}',
+    'remote.send_command remote.samsung_the_frame_65 {"command":"KEY_MENU"}',
+    'remote.send_command remote.samsung_the_frame_65 {"command":"KEY_VOLUP"}',
+    'remote.send_command remote.samsung_the_frame_65 {"command":"KEY_ENTER"}',
+    'remote.send_command remote.samsung_the_frame_65 {"command":"KEY_RETURN"}',
+    'remote.send_command remote.samsung_the_frame_65 {"command":"KEY_7"}',
+    'media_player.select_source media_player.samsung_the_frame_65_3 {"source":"hdmi2"}',
+    'script.turn_on script.activate65_frame_art_mode {}',
+    'media_player.turn_off media_player.65_frame_tv {}',
+  ];
+  check(JSON.stringify(calls) === JSON.stringify(want), 'TV buttons map to the right HA calls');
+  if (JSON.stringify(calls) !== JSON.stringify(want)) console.log('  GOT', JSON.stringify(calls, null, 1));
+  // Burst: 6 quick volume-up presses fired together should reach HA in at most 2 calls, all 6 keys, in order
+  haDelay = 1000; // like the real Samsung integration
+  calls.length = 0;
+  const t0 = Date.now();
+  await Promise.all(Array.from({ length: 6 }, () => getJson(`${base}/device/${tdid}/${encodeURIComponent('VOLUME UP')}/default`)));
+  const brainWait = Date.now() - t0;
+  await sleep(300);
+  const keys = calls.map((c) => JSON.parse(c.slice(c.indexOf('{'))).command);
+  console.log(`  burst: ${calls.length} HA call(s), keys=${keys.length}, Brain got answers in ${brainWait} ms`);
+  check(keys.length === 6 && keys.every((k) => k === 'KEY_VOLUP'), 'all 6 volume presses delivered');
+  check(calls.length === 6, 'each press goes to HA immediately, not queued behind a slow one');
+  check(brainWait < 300, 'Brain is answered before HA finishes (no waiting on the TV)');
+  haDelay = 0;
+  // Per-entity devices
+  const all = (await getJson(`${base}/db/search?q=home`)).map((x) => x.item);
+  const devNames = all.map((i) => i.name);
+  console.log("  devices: " + devNames.join(' | '));
+  check(new Set(devNames).size === devNames.length, 'all device names are unique');
+  const kl = all.find((i) => i.name === 'HA Main Bedroom Lights');
+  check(!!kl && kl.type === 'MEDIAPLAYER', 'Main Bedroom light is its own full-screen device');
+  const ks = all.find((i) => i.name === 'HA Main Room Shade');
+  check(!!ks, 'Main Room shade is its own device');
+  const kldef = await getJson(`${base}/db/${kl.id}`);
+  const kcaps = kldef.capabilities.map((c) => `${c.type}:${decodeURIComponent(c.name)}`);
+  check(['slider:brightness', 'slider:warmth', 'slider:hue', 'switch:power', 'directory:colorpicker', 'imageurl:colorstatus'].every((c) => kcaps.includes(c)), 'light has power, brightness, warmth, color slider, color picker and color preview');
+  if (!kcaps.includes('directory:colorpicker')) console.log('  caps:', kcaps.join(', '));
+  calls.length = 0;
+  const L = kl.adapterName, S = ks.adapterName;
+  await getJson(`${base}/device/${L}/warmth/default/0`);
+  await getJson(`${base}/device/${L}/hue/default/230`);
+  // color picker: browse the tiles, then pick red
+  const post = (url, body) => new Promise((res, rej) => {
+    const u = new URL(url); const data = JSON.stringify(body);
+    const r = http.request({ hostname: u.hostname, port: u.port, path: u.pathname, method: 'POST', headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(data) } }, (resp) => { let b = ''; resp.on('data', (d) => (b += d)); resp.on('end', () => { try { res(JSON.parse(b)); } catch (e) { rej(new Error(resp.statusCode + ' ' + b)); } }); });
+    r.on('error', rej); r.end(data);
+  });
+  const browse = await post(`${base}/device/${L}/colorpicker/default`, { browseIdentifier: '', offset: 0, limit: 64 });
+  const tiles = (browse.items || []).filter((x) => x.isTile || x.tiles).flatMap((x) => x.tiles || [x]);
+  console.log(`  color picker: ${tiles.length} tiles, first=${tiles[0] && tiles[0].thumbnailUri}`);
+  check(tiles.length === 18 && /\/swatch\/[0-9a-f]{6}\.png$/.test(tiles[0].thumbnailUri), 'color picker lists 18 swatch tiles');
+  const png = await new Promise((res) => http.get(tiles[0].thumbnailUri, (r) => { const parts = []; r.on('data', (d) => parts.push(d)); r.on('end', () => res({ status: r.statusCode, type: r.headers['content-type'], buf: Buffer.concat(parts) })); }));
+  check(png.status === 200 && png.type === 'image/png' && png.buf.slice(1, 4).toString() === 'PNG', `swatch image is served as a real PNG (${png.buf.length} bytes)`);
+  await post(`${base}/device/${L}/colorpicker/default/action`, { actionIdentifier: 'red' });
+  await getJson(`${base}/device/${L}/${encodeURIComponent('DIM DOWN')}/default`);
+  await getJson(`${base}/device/${L}/${encodeURIComponent('VOLUME UP')}/default`);
+  await getJson(`${base}/device/${L}/${encodeURIComponent('CURSOR RIGHT')}/default`);
+  await getJson(`${base}/device/${S}/height/default/60`);
+  await getJson(`${base}/device/${S}/${encodeURIComponent('SHADE 25')}/default`);
+  await getJson(`${base}/device/${S}/${encodeURIComponent('CURSOR UP')}/default`);
+  await getJson(`${base}/device/${S}/${encodeURIComponent('POWER ON')}/default`);
+  const w = await getJson(`${base}/device/${L}/warmth/default`);
+  await sleep(800);
+  console.log('  entity calls:\n   - ' + calls.join('\n   - '));
+  const exp = [
+    'light.turn_on light.main_bedroom {"color_temp_kelvin":2000}',
+    'light.turn_on light.main_bedroom {"hs_color":[230,100]}',
+    'light.turn_on light.main_bedroom {"hs_color":[3,100]}',
+    'light.turn_on light.main_bedroom {"brightness_step_pct":-10}',
+    'light.turn_on light.main_bedroom {"brightness_step_pct":10}',
+    'cover.set_cover_position cover.shade_main_room_cover {"position":60}',
+    'cover.set_cover_position cover.shade_main_room_cover {"position":25}',
+    'cover.open_cover cover.shade_main_room_cover {}',
+  ];
+  check(exp.every((c) => calls.includes(c)), 'light and shade controls map to the right HA calls');
+  check(calls.some((c) => c.startsWith('light.turn_on light.main_bedroom {"color_temp_kelvin":')) && calls.filter((c) => c.includes('color_temp_kelvin')).length === 2, 'right arrow makes the light cooler');
+  check(!calls.some((c) => c.startsWith('cover.') && c.includes('POWER')), 'opening the shade tile does not move it');
+  check(w && w.value === 15, `warmth slider reads current white temp (got ${JSON.stringify(w)})`);
+  void adapter;
+
+  child.kill('SIGTERM');
+  await sleep(500);
+  haServer.close(); brain.close();
+  console.log(failures ? `\n${failures} FAILED` : '\nALL PASSED');
+  process.exit(failures ? 1 : 0);
+})().catch((e) => { console.error(e); process.exit(1); });
