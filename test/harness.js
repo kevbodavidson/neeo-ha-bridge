@@ -289,7 +289,7 @@ const check = (cond, msg) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${msg}`);
     'light.turn_on light.main_bedroom {"hs_color":[3,100]}',
     'light.turn_on light.main_bedroom {"brightness_step_pct":-10}',
     'light.turn_on light.main_bedroom {"brightness_step_pct":10}',
-    'cover.set_cover_position cover.shade_main_room_cover {"position":60}',
+    'cover.set_cover_position cover.shade_main_room_cover {"position":40}',
     'cover.set_cover_position cover.shade_main_room_cover {"position":25}',
     'cover.open_cover cover.shade_main_room_cover {}',
   ];
@@ -357,7 +357,7 @@ const check = (cond, msg) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${msg}`);
     await getJson(`${base}/device/${lb.adapterName}/${encodeURIComponent('BLINDS CLOSE')}/default`);
     await getJson(`${base}/device/${lb.adapterName}/blind1/default/30`);
     await sleep(400);
-    check(calls[0] === 'cover.close_cover cover.downstairs_shades {}' && calls[1] === 'cover.set_cover_position cover.shade_driveway_cover {"position":30}', 'blinds: top buttons use the downstairs group, sliders the single shades');
+    check(calls[0] === 'cover.close_cover cover.downstairs_shades {}' && calls[1] === 'cover.set_cover_position cover.shade_driveway_cover {"position":70}', 'blinds: top buttons use the downstairs group, sliders the single shades');
   } else check(false, 'Living Room Blinds device exists');
 
   // Blinds group: one slider per shade, Open/Close All
@@ -376,10 +376,10 @@ const check = (cond, msg) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${msg}`);
     await sleep(500);
     console.log('  blinds calls:', JSON.stringify(calls));
     check(caps.length === 3 && caps[0] === 'Main Room' && caps[1] === 'Driveway', 'three sliders with clean names');
-    check(calls[0] === 'cover.set_cover_position cover.shade_driveway_cover {"position":40}', 'slider 2 sets the driveway shade position');
+    check(calls[0] === 'cover.set_cover_position cover.shade_driveway_cover {"position":60}', 'slider 2 sets the driveway shade position');
     check(calls[1] && calls[1].startsWith('cover.close_cover cover.shade_main_room_cover,cover.shade_driveway_cover,cover.shade_front_door_cover'), 'Close All closes all three');
     check(calls[2] === 'cover.open_cover cover.shade_front_door_cover {}' && calls.length === 3, 'per-shade Open works and POWER ON does nothing');
-    check(g1 && g1.value === 0, 'slider getter reads the shade position');
+    check(g1 && g1.value === 100, 'slider getter shows a closed shade at the right end (100% closed)');
   }
   child.kill('SIGTERM');
   await sleep(500);

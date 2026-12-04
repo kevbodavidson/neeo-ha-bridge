@@ -250,11 +250,13 @@ function buildShadeDevice(e, ctx) {
   if (e.hasStop) { actions['SHADE STOP'] = stop; device.addButton({ name: 'SHADE STOP', label: 'Stop' }); }
   const watched = [];
   if (e.hasPosition) {
-    device.addSlider({ name: 'height', label: 'Height', range: [0, 100], unit: '%' }, {
-      getter: height,
-      setter: (_id, v) => svc('cover', 'set_cover_position', { position: pct(v) }),
+    // Reversed like the blinds pages: left = open, right = closed
+    const closedPct = () => 100 - height();
+    device.addSlider({ name: 'height', label: 'Closed', range: [0, 100], unit: '% closed' }, {
+      getter: closedPct,
+      setter: (_id, v) => svc('cover', 'set_cover_position', { position: pct(100 - Number(v)) }),
     });
-    watched.push({ component: 'height', value: height });
+    watched.push({ component: 'height', value: closedPct });
     for (const p of [25, 50, 75]) {
       actions[`SHADE ${p}`] = () => svc('cover', 'set_cover_position', { position: p });
       device.addButton({ name: `SHADE ${p}`, label: `${p}%` });
@@ -316,11 +318,13 @@ function buildBlindsGroupDevice(group, ctx) {
   const watched = [];
   group.covers.forEach((c, i) => {
     const comp = `blind${i + 1}`;
-    device.addSlider({ name: comp, label: short(c.name), range: [0, 100], unit: '%' }, {
-      getter: () => posOf(c.entityId),
-      setter: (_id, v) => call('set_cover_position', c.entityId, { position: pct(v) }),
+    // Reversed: all the way left = open, all the way right = closed (value shown as % closed)
+    const closed = () => 100 - posOf(c.entityId);
+    device.addSlider({ name: comp, label: short(c.name), range: [0, 100], unit: '% closed' }, {
+      getter: closed,
+      setter: (_id, v) => call('set_cover_position', c.entityId, { position: pct(100 - Number(v)) }),
     });
-    watched.push({ component: comp, value: () => posOf(c.entityId) });
+    watched.push({ component: comp, value: closed });
     actions[`OPEN ${i + 1}`] = () => call('open_cover', c.entityId);
     actions[`CLOSE ${i + 1}`] = () => call('close_cover', c.entityId);
     device.addButton({ name: `OPEN ${i + 1}`, label: short(`${c.name} Open`) });
