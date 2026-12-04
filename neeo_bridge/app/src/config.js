@@ -21,6 +21,8 @@ function loadOptions() {
     blinds: (opts.blinds || []).filter((b) => b && b.name && b.covers)
       .map((b) => ({ name: b.name, covers: String(b.covers).split(/[,;\s]+/).filter((c) => c.startsWith('cover.')) }))
       .filter((b) => b.covers.length),
+    // thermostats: [{ name: 'Nest Thermostat', climate: 'climate.x', humidity: 'sensor.y' }]
+    thermostats: (opts.thermostats || []).filter((t) => t && t.name && t.climate && t.climate.startsWith('climate.')),
   };
 }
 

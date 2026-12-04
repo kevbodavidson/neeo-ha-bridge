@@ -26,6 +26,8 @@ const entities = [
   ['script.neeo_main_room_art_mode', 'main_bedroom', null, 'Main Room - Art Mode', 'off', {}],
   ['light.main_bedroom', null, 'dev_kb_hue', 'Main Bedroom', 'on', { brightness: 255, supported_features: 40, supported_color_modes: ['color_temp', 'xy'], color_mode: 'color_temp', color_temp_kelvin: 2700, min_color_temp_kelvin: 2000, max_color_temp_kelvin: 6535 }],
   ['cover.shade_main_room_cover', null, 'dev_sh3', 'Shade - Main Room Cover', 'closed', { current_position: 0, supported_features: 15 }],
+  ['climate.nest_learning_thermostat_4th_gen', null, null, 'Nest Learning Thermostat 4th gen', 'cool', { current_temperature: 69, hvac_modes: ['off', 'heat', 'cool', 'heat_cool'], max_temp: 90, min_temp: 50, supported_features: 387, temperature: 70, temperature_unit: '°F', hvac_action: 'cooling' }],
+  ['sensor.nest_learning_thermostat_4th_gen_humidity', null, null, 'Nest humidity', '48.29', {}],
   ['light.unlabelled', 'living_room', null, 'Not on NEEO', 'on', {}],
   ['remote.samsung_the_frame_65', 'main_bedroom', null, '65 Frame TV', 'on', {}],
   ['media_player.samsung_the_frame_65_3', 'main_bedroom', null, '65 Samsung Frame Bedroom', 'on', { source_list: ['digital_tv', 'hdmi1', 'hdmi2', 'hdmi3'] }],
@@ -103,6 +105,7 @@ const check = (cond, msg) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${msg}`);
   fs.writeFileSync(path.join(dataDir, 'options.json'), JSON.stringify({
     label: 'neeo', brains: [`127.0.0.1:${BRAIN_PORT}`], advertise_ip: '127.0.0.1', port: SDK_PORT,
     area_overrides: ['fan.living_room_ceiling_fan=living_room'], log_level: 'info',
+    thermostats: [{ name: 'Nest Thermostat', climate: 'climate.nest_learning_thermostat_4th_gen', humidity: 'sensor.nest_learning_thermostat_4th_gen_humidity' }],
     blinds: [{ name: 'Kevin Room Blinds', covers: 'cover.shade_main_room_cover, cover.shade_driveway_cover,cover.shade_front_door_cover' }],
     tvs: [{ name: 'Frame 65', remote: 'remote.samsung_the_frame_65', power_on: 'media_player.samsung_the_frame_65_3', power_off: 'media_player.65_frame_tv', inputs: 'media_player.samsung_the_frame_65_3', state: 'media_player.samsung_the_frame_65_3', art_mode: 'script.activate65_frame_art_mode', matrix_outputs: '5,8', extra_buttons: 'Frame 43 On=media_player.turn_on:media_player.samsung_the_frame_43;Frame 43 Off=media_player.turn_off:media_player.samsung_the_frame_43;Frame 43 Art=samsungtv_smart.set_art_mode:media_player.samsung_the_frame_43', matrix_sources: '1=Google TV 1;2=Google TV 2;3=Magic Mirror;4=Dashboard;5=Security Cams;6=Wall Plate 1;7=Wall Plate 2;8=Wall Plate 3' }],
   }));
@@ -289,6 +292,28 @@ const check = (cond, msg) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${msg}`);
   check(!calls.some((c) => c.startsWith('cover.') && c.includes('POWER')), 'opening the shade tile does not move it');
   check(w && w.value === 15, `warmth slider reads current white temp (got ${JSON.stringify(w)})`);
   void adapter;
+
+  // Thermostat page
+  const th = await findDev('HA Nest Thermostat');
+  check(!!th, 'Nest Thermostat device exists');
+  if (th) {
+    const T = th.adapterName;
+    console.log('  thermostat icon:', th.icon, ' caps:', (th.capabilities || []).map((c) => c.type + ':' + decodeURIComponent(c.label || c.name)).join(', '));
+    calls.length = 0;
+    await getJson(`${base}/device/${T}/target/default/72`);
+    await getJson(`${base}/device/${T}/${encodeURIComponent('CURSOR UP')}/default`);
+    await getJson(`${base}/device/${T}/${encodeURIComponent('MODE HEAT')}/default`);
+    await getJson(`${base}/device/${T}/${encodeURIComponent('POWER ON')}/default`);
+    const now = await getJson(`${base}/device/${T}/NOW_SENSOR/default`);
+    const status = await getJson(`${base}/device/${T}/STATUS_SENSOR/default`);
+    await sleep(500);
+    console.log('  thermostat calls:', JSON.stringify(calls), 'now:', JSON.stringify(now), 'status:', JSON.stringify(status));
+    check(th.icon === 'clima', 'thermostat uses the thermometer icon');
+    check(calls[0] === 'climate.set_temperature climate.nest_learning_thermostat_4th_gen {"temperature":72}', 'slider sets the temperature');
+    check(calls[1] === 'climate.set_temperature climate.nest_learning_thermostat_4th_gen {"temperature":71}', 'UP raises set point by 1');
+    check(calls[2] === 'climate.set_hvac_mode climate.nest_learning_thermostat_4th_gen {"hvac_mode":"heat"}' && calls.length === 3, 'Heat button sets mode; POWER ON does nothing');
+    check(now && now.value === '69°F · 48% humidity' && status && status.value === 'Cooling · set to 70°F', 'readouts show inside temp/humidity and status');
+  }
 
   // Blinds group: one slider per shade, Open/Close All
   const bl = await findDev('HA Kevin Room Blinds');

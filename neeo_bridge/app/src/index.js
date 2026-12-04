@@ -59,7 +59,7 @@ async function main() {
   const computeVersion = async () => {
     const { rooms } = await buildRooms(ha, opts);
     const states = Object.fromEntries((await ha.getStates()).map((x) => [x.entity_id, x]));
-    const tvShape = [require('./tv').LAYOUT_VERSION, 'entities-v4', opts.lightStyle, opts.blinds].concat(opts.tvs.map((t) => [t, t.inputs && states[t.inputs] && states[t.inputs].attributes.source_list]));
+    const tvShape = [require('./tv').LAYOUT_VERSION, 'entities-v4', opts.lightStyle, opts.blinds, opts.thermostats, opts.thermostats.map((t) => states[t.climate] && states[t.climate].attributes.hvac_modes)].concat(opts.tvs.map((t) => [t, t.inputs && states[t.inputs] && states[t.inputs].attributes.source_list]));
     const sig = signature(rooms) + ':' + require('crypto').createHash('sha1').update(JSON.stringify(tvShape)).digest('hex').slice(0, 12);
     const state = readState();
     if (state.signature !== sig) {

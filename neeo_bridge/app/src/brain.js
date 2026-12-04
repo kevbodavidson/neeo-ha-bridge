@@ -19,6 +19,7 @@ const { buildRooms } = require('./model');
 const { buildRoomDevice, buildShadesDevice } = require('./devices');
 const { buildTvDevice } = require('./tv');
 const { buildBlindsGroupDevice } = require('./entity_devices');
+const { buildThermostatDevice } = require('./climate');
 
 // "Shade - Kevin Room Cover" -> "Kevin Room"
 function blindName(id, states) {
@@ -78,6 +79,11 @@ async function main() {
       const covers = group.covers.map((id) => ({ entityId: id, name: blindName(id, states) }));
       built.push({ room: { name: group.name, entities: [] }, single: true, ...buildBlindsGroupDevice({ name: group.name, covers }, { ha, states, driverVersion }) });
     } catch (e) { log.error('Blinds "%s" skipped: %s', group.name, e.message); }
+  }
+  for (const t of opts.thermostats) {
+    try {
+      built.push({ room: { name: t.name, entities: [] }, single: true, ...buildThermostatDevice(t, { ha, states, driverVersion }) });
+    } catch (e) { log.error('Thermostat "%s" skipped: %s', t.name, e.message); }
   }
   for (const tv of opts.tvs) {
     try {

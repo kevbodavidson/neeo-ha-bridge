@@ -1,5 +1,5 @@
 name: NEEO Bridge
-version: "1.9.0"
+version: "1.10.0"
 slug: neeo_bridge
 description: Shows your Home Assistant rooms (lights, shades, fans, scripts) on NEEO remotes
 url: https://github.com/jac459/neeo2021onward
@@ -21,6 +21,7 @@ options:
   light_style: lights
   tvs: []
   blinds: []
+  thermostats: []
 schema:
   label: str
   brains:
@@ -46,3 +47,8 @@ schema:
   blinds:
     - name: str
       covers: str
+  thermostats:
+    - name: str
+      climate: str
+      humidity: str?
+      icon: str?
