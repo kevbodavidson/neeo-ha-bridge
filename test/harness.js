@@ -153,7 +153,8 @@ const check = (cond, msg) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${msg}`);
   // Shades device: arrow keys drive the room's covers
   const sh = search.find((x) => x.item.name === 'HA Living Room Shades');
   check(!!sh && sh.item.type === 'MEDIAPLAYER', 'Living Room Shades device exists (MEDIAPLAYER type)');
-  check(!search.some((x) => x.item.name === 'HA Main Bedroom Shades') === false, 'Main Bedroom Shades device exists');
+  const findDev = async (name) => ((await getJson(`${base}/db/search?q=${encodeURIComponent(name)}`)).find((x) => x.item.name === name) || {}).item;
+  check(!!(await findDev('HA Main Bedroom Shades')), 'Main Bedroom Shades device exists');
   const sdid = sh.item.adapterName;
   calls.length = 0;
   for (const b of ['CURSOR UP', 'CURSOR DOWN', 'CURSOR ENTER', 'CURSOR RIGHT', 'POWER ON']) {
@@ -207,20 +208,27 @@ const check = (cond, msg) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${msg}`);
   check(brainWait < 300, 'Brain is answered before HA finishes (no waiting on the TV)');
   haDelay = 0;
   // Per-entity devices
-  const all = (await getJson(`${base}/db/search?q=home`)).map((x) => x.item);
+  const names13 = ['HA Main Bedroom', 'HA Main Bedroom Shades', 'HA Main Bedroom Lights', 'HA Main Bedroom Color', 'HA Main Room Shade', 'HA Living Room', 'HA Living Room Shades', 'HA Living room Lights', 'HA Living room Color', 'HA Driveway Shade', 'HA Front Door Shade', 'HA Frame 65'];
+  const all = [];
+  for (const n of names13) { const d = await findDev(n); if (d) all.push(d); }
+  check(all.length === names13.length, `every device can be found by name (${all.length}/${names13.length})`);
   const devNames = all.map((i) => i.name);
   console.log("  devices: " + devNames.join(' | '));
   check(new Set(devNames).size === devNames.length, 'all device names are unique');
   const kl = all.find((i) => i.name === 'HA Main Bedroom Lights');
-  check(!!kl && kl.type === 'MEDIAPLAYER', 'Main Bedroom light is its own full-screen device');
+  check(!!kl && kl.type === 'LIGHT', 'Main Bedroom light is a NEEO light (listed with the lights)');
+  const kc = all.find((i) => i.name === 'HA Main Bedroom Color');
+  check(!!kc && kc.type === 'AVRECEIVER', 'companion Color device exists (AV receiver type, like meta-hue)');
+  const lcaps = (await getJson(`${base}/db/${kl.id}`)).capabilities.map((c) => `${c.type}:${decodeURIComponent(c.name)}`);
+  check(lcaps.includes('switch:power') && lcaps.includes('slider:brightness') && !lcaps.includes('slider:hue') && !lcaps.includes('directory:colorpicker'), 'light device carries just power and brightness');
   const ks = all.find((i) => i.name === 'HA Main Room Shade');
   check(!!ks, 'Main Room shade is its own device');
-  const kldef = await getJson(`${base}/db/${kl.id}`);
+  const kldef = await getJson(`${base}/db/${kc.id}`);
   const kcaps = kldef.capabilities.map((c) => `${c.type}:${decodeURIComponent(c.name)}`);
-  check(['slider:brightness', 'slider:warmth', 'slider:hue', 'switch:power', 'directory:colorpicker', 'imageurl:colorstatus'].every((c) => kcaps.includes(c)), 'light has power, brightness, warmth, color slider, color picker and color preview');
+  check(['slider:brightness', 'slider:warmth', 'slider:hue', 'switch:power', 'directory:colorpicker', 'imageurl:colorstatus'].every((c) => kcaps.includes(c)), 'Color device has power, brightness, warmth, color slider, color picker and color preview');
   if (!kcaps.includes('directory:colorpicker')) console.log('  caps:', kcaps.join(', '));
   calls.length = 0;
-  const L = kl.adapterName, S = ks.adapterName;
+  const L = kc.adapterName, S = ks.adapterName;
   await getJson(`${base}/device/${L}/warmth/default/0`);
   await getJson(`${base}/device/${L}/hue/default/230`);
   // color picker: browse the tiles, then pick red

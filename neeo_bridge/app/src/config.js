@@ -15,7 +15,7 @@ function loadOptions() {
     port: Number(opts.port) || 6336,
     areaOverrides: opts.area_overrides || [],
     logLevel: opts.log_level || 'info',
-    lightStyle: opts.light_style === 'lights' ? 'lights' : 'tile',
+    lightStyle: opts.light_style === 'tile' ? 'tile' : 'lights',
     tvs: (opts.tvs || []).filter((t) => t && t.name && t.remote),
   };
 }

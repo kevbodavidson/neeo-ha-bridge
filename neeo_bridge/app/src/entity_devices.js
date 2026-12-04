@@ -87,12 +87,17 @@ function handler(device, actions, label) {
 }
 
 /**
- * style 'lights': NEEO LIGHT type (appears with the remote's lights); POWER ON/OFF switch the light.
- * style 'tile':   a device with its own tile/recipe and hard keys; starting the tile never changes the light.
+ * style 'lights': NEEO LIGHT type, listed with the remote's lights. The remote's light screen
+ *                 only shows on/off and one slider, so this carries power + brightness only.
+ * style 'color':  companion "<name> Color" device of the AV receiver type (as meta-hue does),
+ *                 whose screen shows the color picker grid, a color preview and every slider.
+ * style 'tile':   one media-player device with everything (kept for older setups).
+ * In 'color' and 'tile', opening the device never changes the light (POWER ON/OFF do nothing).
  */
-function buildLightDevice(e, ctx, style = 'tile') {
+function buildLightDevice(e, ctx, style = 'lights') {
   const { st, svc } = common(ctx, e.entityId);
-  const label = lightDeviceName(e);
+  const full = style !== 'lights';
+  const label = style === 'color' ? `HA ${e.fullName} Color` : lightDeviceName(e);
   const isOn = () => st().state === 'on';
   const level = () => (isOn() ? pct((st().attributes.brightness || 255) / 2.55) : 0);
   const kelvinSpan = Math.max(1, e.maxK - e.minK);
@@ -107,7 +112,7 @@ function buildLightDevice(e, ctx, style = 'tile') {
 
   const device = neeoapi.buildDevice(label)
     .setManufacturer('Home Assistant')
-    .setType(style === 'tile' ? 'MEDIAPLAYER' : 'LIGHT')
+    .setType({ lights: 'LIGHT', color: 'AVRECEIVER', tile: 'MEDIAPLAYER' }[style] || 'LIGHT')
     .addAdditionalSearchToken('home assistant')
     .addAdditionalSearchToken('light')
     .setDriverVersion(ctx.driverVersion)
@@ -116,8 +121,8 @@ function buildLightDevice(e, ctx, style = 'tile') {
     .addButtonGroup('Volume');
 
   const actions = {
-    'POWER ON': () => (style === 'tile' ? undefined : svc('light', 'turn_on')),
-    'POWER OFF': () => (style === 'tile' ? undefined : svc('light', 'turn_off')),
+    'POWER ON': () => (full ? undefined : svc('light', 'turn_on')),
+    'POWER OFF': () => (full ? undefined : svc('light', 'turn_off')),
     'LIGHT ON': () => svc('light', 'turn_on'),
     'LIGHT OFF': () => svc('light', 'turn_off'),
     'CURSOR ENTER': () => svc('light', 'toggle'),
@@ -144,7 +149,13 @@ function buildLightDevice(e, ctx, style = 'tile') {
     device.addButton({ name: 'DIM DOWN', label: 'Dim −' }).addButton({ name: 'DIM UP', label: 'Bright +' });
   }
 
-  if (e.hasTemp || e.hasColor) {
+  if (style === 'color') {
+    // An AV receiver needs at least one input; it does nothing.
+    actions['INPUT COLOR'] = () => undefined;
+    device.addButton({ name: 'INPUT COLOR', label: 'Color' });
+  }
+
+  if (full && (e.hasTemp || e.hasColor)) {
     const setWarmth = (w) => svc('light', 'turn_on', { color_temp_kelvin: Math.round(e.minK + (pct(w) / 100) * kelvinSpan) });
     device.addSlider({ name: 'warmth', label: 'Warm ↔ Cool', range: [0, 100], unit: '%' }, {
       getter: warmth,
@@ -155,14 +166,14 @@ function buildLightDevice(e, ctx, style = 'tile') {
     actions['CURSOR RIGHT'] = () => setWarmth(warmth() + STEP);
   }
 
-  if (e.hasColor) {
+  if (full && e.hasColor) {
     device.addSlider({ name: 'hue', label: 'Color', range: [0, 360], unit: '°' }, {
       getter: hue,
       setter: (_id, v) => svc('light', 'turn_on', { hs_color: [Math.max(0, Math.min(360, Math.round(Number(v) || 0))), 100] }),
     });
     watched.push({ component: 'hue', value: hue });
   }
-  if ((e.hasColor || e.hasTemp) && ctx.imageBase) {
+  if (full && (e.hasColor || e.hasTemp) && ctx.imageBase) {
     const choices = PALETTE.filter(([, , , data]) => (data.hs_color ? e.hasColor : true));
     device.addDirectory({ name: 'colorpicker', label: 'Color Picker' }, {
       getter: () => {

@@ -57,7 +57,11 @@ async function main() {
     if (shades) built.push({ room, shades: true, ...shades });
     for (const e of room.entities) {
       try {
-        if (e.domain === 'light') built.push({ room, single: true, ...buildLightDevice(e, { ha, states, driverVersion, imageBase }, opts.lightStyle) });
+        if (e.domain === 'light') {
+          const lctx = { ha, states, driverVersion, imageBase };
+          built.push({ room, single: true, ...buildLightDevice(e, lctx, opts.lightStyle) });
+          if (opts.lightStyle === 'lights' && (e.hasColor || e.hasTemp)) built.push({ room, single: true, ...buildLightDevice(e, lctx, 'color') });
+        }
         if (e.domain === 'cover') built.push({ room, single: true, ...buildShadeDevice(e, { ha, states, driverVersion }) });
       } catch (err) { log.error('Device for %s skipped: %s', e.entityId, err.message); }
     }

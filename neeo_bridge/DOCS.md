@@ -35,7 +35,7 @@ Every labelled light becomes **HA <name> Lights**, and every labelled shade beco
 
 - **Light:** Power switch, Brightness slider, Dim − / Bright +, a Warm ↔ Cool slider and a Color slider (when the light supports them), and color presets. Hard keys: ▲▼ and volume dim and brighten, ◀▶ make it warmer or cooler, OK toggles.
 - **Shade:** Height slider, Open / Close / Stop, and 25% / 50% / 75% buttons. Hard keys: ▲ open, ▼ close, OK stop, ◀▶ move 10%.
-- **light_style**: `tile` (the default) gives each light its own full screen with every slider, a Color Picker grid and a color preview. `lights` makes it a NEEO *light* device instead, which the remote shows with a single slider.
+- **light_style**: `lights` (the default) lists each light with the remote's lights (on/off and brightness) and adds a companion **HA <name> Color** device with the Color Picker grid, a color preview and every slider. `tile` makes each light a single media-player device instead.
 
 ## Shades on the arrow keys
 
