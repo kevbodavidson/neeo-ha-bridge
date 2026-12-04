@@ -10,6 +10,7 @@
 const log = require('./log');
 
 const OFF_DELAY_MS = 1500;
+const hidden = []; // markOff of every hidden device, for the periodic re-send
 
 function hideFromNowActive(device, actions, label) {
   const existing = (device.sensors || []).find((s) => s.param && s.param.name === 'powerstate');
@@ -29,6 +30,7 @@ function hideFromNowActive(device, actions, label) {
     const fn = power && power.powerOffNotificationFunction;
     if (fn) Promise.resolve(fn('default')).catch((e) => log.debug('%s: power off notify failed: %s', label, e.message));
   };
+  hidden.push(markOff);
   const powerOn = actions['POWER ON'];
   actions['POWER ON'] = () => {
     setTimeout(markOff, OFF_DELAY_MS);
@@ -41,4 +43,12 @@ function hideFromNowActive(device, actions, label) {
   };
 }
 
-module.exports = { hideFromNowActive };
+// Re-send "off" for every hidden device: at startup and every couple of minutes, so a missed
+// notification (bridge restarting while a recipe was opened, Brain busy...) can't leave one stuck.
+function startOffReminder(intervalMs = 120000) {
+  const all = () => hidden.forEach((fn) => fn());
+  setTimeout(all, 8000);
+  return setInterval(all, intervalMs);
+}
+
+module.exports = { hideFromNowActive, startOffReminder };

@@ -127,6 +127,7 @@ async function main() {
 
   log.info('Registering with NEEO Brain %s (driver v%d, listening on %s)', brainHost, driverVersion, conf.baseurl || `port ${port}`);
   await neeoapi.startServer(conf);
+  require('./nowactive').startOffReminder();
   log.info('Ready. On the NEEO app: Add Device -> search "Home Assistant" -> pick "HA <room>"');
 
   const shutdown = () => {
