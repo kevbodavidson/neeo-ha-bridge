@@ -48,6 +48,7 @@ function swatchPng(hex, size = 160) {
 
 function startImageServer(port) {
   const server = http.createServer((req, res) => {
+    log.debug('image request %s from %s', req.url, req.socket.remoteAddress);
     const m = req.url.match(/^\/swatch\/([0-9a-fA-F]{6})\.png(?:\?.*)?$/);
     if (!m) { res.writeHead(404); return res.end(); }
     const png = swatchPng(m[1].toLowerCase(), /large/.test(req.url) ? 320 : 160);

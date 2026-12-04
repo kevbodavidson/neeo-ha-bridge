@@ -177,7 +177,8 @@ function buildLightDevice(e, ctx, style = 'lights') {
     const choices = PALETTE.filter(([, , , data]) => (data.hs_color ? e.hasColor : true));
     // role ROOT: the device's main list, which the remote shows as its own slide.
     device.addDirectory({ name: 'colorpicker', label: 'Color Picker', role: 'ROOT' }, {
-      getter: () => {
+      getter: (_id, params) => {
+        log.info('NEEO %s: color picker opened %j', label, params || {});
         const list = neeoapi.buildBrowseList({ title: 'Colors', totalMatchingItems: choices.length });
         for (let i = 0; i < choices.length; i += 2) {
           list.addListTiles(choices.slice(i, i + 2).map(([id, , hex]) => ({
@@ -188,6 +189,7 @@ function buildLightDevice(e, ctx, style = 'lights') {
         return list;
       },
       action: (_id, params) => {
+        log.info('NEEO %s: color picker action %j', label, params || {});
         const pick = choices.find(([id]) => id === (params && params.actionIdentifier));
         if (pick) {
           log.info('NEEO %s: color %s', label, pick[1]);
