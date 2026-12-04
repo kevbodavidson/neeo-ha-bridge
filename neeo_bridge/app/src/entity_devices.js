@@ -175,7 +175,8 @@ function buildLightDevice(e, ctx, style = 'lights') {
   }
   if (full && (e.hasColor || e.hasTemp) && ctx.imageBase) {
     const choices = PALETTE.filter(([, , , data]) => (data.hs_color ? e.hasColor : true));
-    device.addDirectory({ name: 'colorpicker', label: 'Color Picker' }, {
+    // role ROOT: the device's main list, which the remote shows as its own slide.
+    device.addDirectory({ name: 'colorpicker', label: 'Color Picker', role: 'ROOT' }, {
       getter: () => {
         const list = neeoapi.buildBrowseList({ title: 'Colors', totalMatchingItems: choices.length });
         for (let i = 0; i < choices.length; i += 2) {
