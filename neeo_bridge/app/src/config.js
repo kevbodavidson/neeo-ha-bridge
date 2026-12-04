@@ -19,7 +19,7 @@ function loadOptions() {
     tvs: (opts.tvs || []).filter((t) => t && t.name && t.remote),
     // blinds: [{ name: 'Kevin Room Blinds', covers: 'cover.a, cover.b' }]
     blinds: (opts.blinds || []).filter((b) => b && b.name && b.covers)
-      .map((b) => ({ name: b.name, covers: String(b.covers).split(/[,;\s]+/).filter((c) => c.startsWith('cover.')) }))
+      .map((b) => ({ name: b.name, covers: String(b.covers).split(/[,;\s]+/).filter((c) => c.startsWith('cover.')), allCover: b.all_cover && b.all_cover.startsWith('cover.') ? b.all_cover : null }))
       .filter((b) => b.covers.length),
     // thermostats: [{ name: 'Nest Thermostat', climate: 'climate.x', humidity: 'sensor.y' }]
     thermostats: (opts.thermostats || []).filter((t) => t && t.name && t.climate && t.climate.startsWith('climate.')),

@@ -275,15 +275,17 @@ function buildBlindsGroupDevice(group, ctx) {
   const { ha, states } = ctx;
   const label = `HA ${group.name}`;
   const ids = group.covers.map((c) => c.entityId);
+  // Top buttons / arrows: a separate "all" cover (e.g. a cover group) when given, else the sliders' shades
+  const allIds = group.allCover ? [group.allCover] : ids;
   const st = (id) => states[id] || { state: 'unavailable', attributes: {} };
   const posOf = (id) => pct(st(id).attributes.current_position ?? (st(id).state === 'open' ? 100 : 0));
   const call = (service, target, data) => ha.callService('cover', service, { entity_id: target }, data)
     .catch((e) => log.error('cover.%s on %j failed: %s', service, target, e.message));
   const stopAll = () => {
-    const stoppable = ids.filter((id) => ((st(id).attributes.supported_features || 0) & 8));
+    const stoppable = allIds.filter((id) => ((st(id).attributes.supported_features || 0) & 8));
     return stoppable.length ? call('stop_cover', stoppable) : undefined;
   };
-  const nudgeAll = (d) => Promise.all(ids.map((id) => call('set_cover_position', id, { position: pct(posOf(id) + d) })));
+  const nudgeAll = (d) => Promise.all(allIds.map((id) => call('set_cover_position', id, { position: pct(posOf(id) + d) })));
 
   const device = neeoapi.buildDevice(label)
     .setManufacturer('Home Assistant')
@@ -301,12 +303,12 @@ function buildBlindsGroupDevice(group, ctx) {
   const actions = {
     'POWER ON': () => undefined, // opening the screen never moves the blinds
     'POWER OFF': () => undefined,
-    'BLINDS OPEN': () => call('open_cover', ids),
-    'BLINDS CLOSE': () => call('close_cover', ids),
+    'BLINDS OPEN': () => call('open_cover', allIds),
+    'BLINDS CLOSE': () => call('close_cover', allIds),
     'BLINDS STOP': stopAll,
-    'BLINDS 50': () => call('set_cover_position', ids, { position: 50 }),
-    'CURSOR UP': () => call('open_cover', ids),
-    'CURSOR DOWN': () => call('close_cover', ids),
+    'BLINDS 50': () => call('set_cover_position', allIds, { position: 50 }),
+    'CURSOR UP': () => call('open_cover', allIds),
+    'CURSOR DOWN': () => call('close_cover', allIds),
     'CURSOR ENTER': stopAll,
     'CURSOR RIGHT': () => nudgeAll(10),
     'CURSOR LEFT': () => nudgeAll(-10),
@@ -327,7 +329,7 @@ function buildBlindsGroupDevice(group, ctx) {
   handler(device, actions, label);
   const notify = wireNotifications(device, watched, null);
   hideFromNowActive(device, actions, label);
-  return { device, notify, entityIds: ids, buttonCount: Object.keys(actions).length, label };
+  return { device, notify, entityIds: ids.concat(group.allCover ? [group.allCover] : []), buttonCount: Object.keys(actions).length, label };
 }
 
 module.exports = { buildBlindsGroupDevice, buildLightDevice, buildShadeDevice, lightDeviceName, shadeDeviceName, short, PALETTE };

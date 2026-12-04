@@ -77,7 +77,7 @@ async function main() {
   for (const group of opts.blinds) {
     try {
       const covers = group.covers.map((id) => ({ entityId: id, name: blindName(id, states) }));
-      built.push({ room: { name: group.name, entities: [] }, single: true, ...buildBlindsGroupDevice({ name: group.name, covers }, { ha, states, driverVersion }) });
+      built.push({ room: { name: group.name, entities: [] }, single: true, ...buildBlindsGroupDevice({ name: group.name, covers, allCover: group.allCover }, { ha, states, driverVersion }) });
     } catch (e) { log.error('Blinds "%s" skipped: %s', group.name, e.message); }
   }
   for (const t of opts.thermostats) {

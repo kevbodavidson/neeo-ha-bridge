@@ -18,8 +18,24 @@ const SAMSUNG_KEYS = {
 };
 for (let d = 0; d <= 9; d++) SAMSUNG_KEYS[`DIGIT ${d}`] = `KEY_${d}`;
 
+// NEEO button -> Android / Google TV key (Android TV Remote integration's remote entity)
+const ANDROID_KEYS = {
+  'VOLUME UP': 'VOLUME_UP', 'VOLUME DOWN': 'VOLUME_DOWN', 'MUTE TOGGLE': 'VOLUME_MUTE',
+  'CHANNEL UP': 'CHANNEL_UP', 'CHANNEL DOWN': 'CHANNEL_DOWN',
+  'CURSOR UP': 'DPAD_UP', 'CURSOR DOWN': 'DPAD_DOWN', 'CURSOR LEFT': 'DPAD_LEFT', 'CURSOR RIGHT': 'DPAD_RIGHT', 'CURSOR ENTER': 'DPAD_CENTER',
+  // The hard menu key arrives as GUIDE: open Google TV settings.
+  MENU: 'MENU', BACK: 'BACK', HOME: 'HOME', GUIDE: 'SETTINGS', 'TV GUIDE': 'GUIDE', INFO: 'INFO', EXIT: 'HOME',
+  // The remote's play/pause key: toggle, whatever it reports itself as.
+  PLAY: 'MEDIA_PLAY_PAUSE', PAUSE: 'MEDIA_PLAY_PAUSE', STOP: 'MEDIA_STOP', REVERSE: 'MEDIA_REWIND', FORWARD: 'MEDIA_FAST_FORWARD',
+  PREVIOUS: 'MEDIA_PREVIOUS', NEXT: 'MEDIA_NEXT',
+  'FUNCTION RED': 'PROG_RED', 'FUNCTION GREEN': 'PROG_GREEN', 'FUNCTION YELLOW': 'PROG_YELLOW', 'FUNCTION BLUE': 'PROG_BLUE',
+};
+for (let d = 0; d <= 9; d++) ANDROID_KEYS[`DIGIT ${d}`] = String(d);
+
+const list = (v) => String(v || '').split(/[,;\n]+/).map((x) => x.trim()).filter(Boolean);
+
 // Bump when the TV button layout changes so the Brain refreshes the device.
-const LAYOUT_VERSION = 3;
+const LAYOUT_VERSION = 4;
 
 const ON_STATES = ['on', 'playing', 'paused', 'idle', 'buffering'];
 
@@ -88,20 +104,40 @@ function buildTvDevice(tv, ctx) {
   // next (or batching keys into one call) makes quick presses pile up behind each other.
   const key = (k) => svc('remote', 'send_command', tv.remote, { command: k });
 
+  const android = /android|google/i.test(tv.key_style || '');
+  const keymap = android ? ANDROID_KEYS : SAMSUNG_KEYS;
   const actions = {};
-  for (const [name, k] of Object.entries(SAMSUNG_KEYS)) actions[name] = () => key(k);
+  for (const [name, k] of Object.entries(keymap)) actions[name] = () => key(k);
 
-  actions['POWER ON'] = () => (tv.power_on
+  // Volume on another device (e.g. an AV receiver's media_player)
+  if (tv.volume) {
+    actions['VOLUME UP'] = () => svc('media_player', 'volume_up', tv.volume);
+    actions['VOLUME DOWN'] = () => svc('media_player', 'volume_down', tv.volume);
+    actions['MUTE TOGGLE'] = () => svc('media_player', 'volume_mute', tv.volume, { is_volume_muted: !st(tv.volume).attributes.is_volume_muted });
+  }
+
+  // Everything else that turns on and off with the TV (receiver, streamer...)
+  const together = list(tv.power_extra);
+  const powerAll = (service, main) => Promise.all([main()].concat(together.map((id) => svc(id.split('.')[0], service, id))));
+  actions['POWER ON'] = () => powerAll('turn_on', () => (tv.power_on
     ? svc(tv.power_on.split('.')[0], 'turn_on', tv.power_on)
-    : key('KEY_POWERON'));
-  actions['POWER OFF'] = () => (tv.power_off
+    : key(android ? 'POWER' : 'KEY_POWERON')));
+  actions['POWER OFF'] = () => powerAll('turn_off', () => (tv.power_off
     ? svc(tv.power_off.split('.')[0], 'turn_off', tv.power_off)
-    : key('KEY_POWEROFF'));
+    : key(android ? 'POWER' : 'KEY_POWEROFF')));
 
   // Inputs: from the inputs entity's source list, else the TV/HDMI keys.
-  const sources = (tv.inputs && st(tv.inputs).attributes.source_list) || [];
+  // input_list limits (and orders) the sources shown, e.g. "Living Room TV, TV Audio, Game"
+  const wanted = list(tv.input_list).map((x) => x.toLowerCase());
+  let sources = (tv.inputs && st(tv.inputs).attributes.source_list) || [];
+  if (wanted.length) sources = wanted.map((w) => sources.find((x) => String(x).toLowerCase() === w)).filter(Boolean);
   const inputs = {};
-  for (const src of sources) inputs[inputName(src)] = () => svc('media_player', 'select_source', tv.inputs, { source: src });
+  const inputLabels = {};
+  for (const src of sources) {
+    const n = inputName(src);
+    inputs[n] = () => svc('media_player', 'select_source', tv.inputs, { source: src });
+    inputLabels[n] = /^INPUT (TV|HDMI \d+)$/.test(n) ? n.replace(/^INPUT /, '') : String(src).slice(0, 24);
+  }
   if (!Object.keys(inputs).length) {
     inputs['INPUT TV'] = () => key('KEY_TV');
     inputs['INPUT HDMI'] = () => key('KEY_HDMI');
@@ -148,12 +184,13 @@ function buildTvDevice(tv, ctx) {
   for (const g of ['Power', 'Volume', 'Channel Zapper', 'Controlpad', 'Menu and Back', 'Numpad', 'Transport', 'Transport Search', 'Color Buttons']) {
     device.addButtonGroup(g);
   }
+  if (android) device.addButtonGroup('Transport Scan');
   device.addButton({ name: 'HOME', label: 'Home' })
     .addButton({ name: 'GUIDE', label: 'Menu' })
     .addButton({ name: 'TV GUIDE', label: 'TV Guide' })
     .addButton({ name: 'INFO', label: 'Info' })
     .addButton({ name: 'EXIT', label: 'Exit' });
-  for (const name of Object.keys(inputs)) device.addButton({ name, label: name.replace(/^INPUT /, '') });
+  for (const name of Object.keys(inputs)) device.addButton({ name, label: inputLabels[name] || name.replace(/^INPUT /, '') });
   if (tv.art_mode) device.addButton({ name: 'ART MODE', label: 'Art Mode' });
   for (const src of matrix.sources) device.addButton({ name: src.button, label: src.name.slice(0, 24) });
   for (const ex of extras) device.addButton({ name: ex.button, label: ex.label.slice(0, 24) });
@@ -206,4 +243,4 @@ function buildTvDevice(tv, ctx) {
   return { device, notify, entityIds: stateEntity ? [stateEntity] : [], buttonCount: Object.keys(actions).length };
 }
 
-module.exports = { buildTvDevice, inputName, SAMSUNG_KEYS, LAYOUT_VERSION, parseMatrix, guessIcon };
+module.exports = { buildTvDevice, inputName, SAMSUNG_KEYS, ANDROID_KEYS, LAYOUT_VERSION, parseMatrix, guessIcon };

@@ -28,6 +28,11 @@ const entities = [
   ['cover.shade_main_room_cover', null, 'dev_sh3', 'Shade - Main Room Cover', 'closed', { current_position: 0, supported_features: 15 }],
   ['climate.nest_learning_thermostat_4th_gen', null, null, 'Nest Learning Thermostat 4th gen', 'cool', { current_temperature: 69, hvac_modes: ['off', 'heat', 'cool', 'heat_cool'], max_temp: 90, min_temp: 50, supported_features: 387, temperature: 70, temperature_unit: '°F', hvac_action: 'cooling' }],
   ['sensor.nest_learning_thermostat_4th_gen_humidity', null, null, 'Nest humidity', '48.29', {}],
+  ['remote.living_room_google_stream', null, null, 'Living Room TV', 'on', {}],
+  ['media_player.85_qled', null, null, '85 QLED', 'off', { source_list: ['digital_tv', 'hdmi2'] }],
+  ['media_player.denon_zone1', null, null, 'Denon Zone 1', 'on', { is_volume_muted: false, source_list: ['AUX1', 'Blu-ray', 'Game', 'HEOS Music', 'Living Room TV', 'TV Audio', 'Tuner'] }],
+  ['media_player.living_room_google_stream', null, null, 'Living Room TV', 'off', {}],
+  ['cover.downstairs_shades', null, null, 'Downstairs Shades', 'open', { current_position: 25, supported_features: 15 }],
   ['light.unlabelled', 'living_room', null, 'Not on NEEO', 'on', {}],
   ['remote.samsung_the_frame_65', 'main_bedroom', null, '65 Frame TV', 'on', {}],
   ['media_player.samsung_the_frame_65_3', 'main_bedroom', null, '65 Samsung Frame Bedroom', 'on', { source_list: ['digital_tv', 'hdmi1', 'hdmi2', 'hdmi3'] }],
@@ -106,8 +111,8 @@ const check = (cond, msg) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${msg}`);
     label: 'neeo', brains: [`127.0.0.1:${BRAIN_PORT}`], advertise_ip: '127.0.0.1', port: SDK_PORT,
     area_overrides: ['fan.living_room_ceiling_fan=living_room'], log_level: 'info',
     thermostats: [{ name: 'Nest Thermostat', climate: 'climate.nest_learning_thermostat_4th_gen', humidity: 'sensor.nest_learning_thermostat_4th_gen_humidity' }],
-    blinds: [{ name: 'Kevin Room Blinds', covers: 'cover.shade_main_room_cover, cover.shade_driveway_cover,cover.shade_front_door_cover' }],
-    tvs: [{ name: 'Frame 65', remote: 'remote.samsung_the_frame_65', power_on: 'media_player.samsung_the_frame_65_3', power_off: 'media_player.65_frame_tv', inputs: 'media_player.samsung_the_frame_65_3', state: 'media_player.samsung_the_frame_65_3', art_mode: 'script.activate65_frame_art_mode', matrix_outputs: '5,8', extra_buttons: 'Frame 43 On=media_player.turn_on:media_player.samsung_the_frame_43;Frame 43 Off=media_player.turn_off:media_player.samsung_the_frame_43;Frame 43 Art=samsungtv_smart.set_art_mode:media_player.samsung_the_frame_43', matrix_sources: '1=Google TV 1;2=Google TV 2;3=Magic Mirror;4=Dashboard;5=Security Cams;6=Wall Plate 1;7=Wall Plate 2;8=Wall Plate 3' }],
+    blinds: [{ name: 'Living Room Blinds', covers: 'cover.shade_driveway_cover, cover.shade_front_door_cover', all_cover: 'cover.downstairs_shades' }, { name: 'Kevin Room Blinds', covers: 'cover.shade_main_room_cover, cover.shade_driveway_cover,cover.shade_front_door_cover' }],
+    tvs: [{ name: 'Living Room TV', key_style: 'androidtv', remote: 'remote.living_room_google_stream', power_on: 'media_player.85_qled', power_off: 'media_player.85_qled', state: 'media_player.85_qled', power_extra: 'media_player.denon_zone1, media_player.living_room_google_stream', volume: 'media_player.denon_zone1', inputs: 'media_player.denon_zone1', input_list: 'Living Room TV, TV Audio, Game, Blu-ray' }, { name: 'Frame 65', remote: 'remote.samsung_the_frame_65', power_on: 'media_player.samsung_the_frame_65_3', power_off: 'media_player.65_frame_tv', inputs: 'media_player.samsung_the_frame_65_3', state: 'media_player.samsung_the_frame_65_3', art_mode: 'script.activate65_frame_art_mode', matrix_outputs: '5,8', extra_buttons: 'Frame 43 On=media_player.turn_on:media_player.samsung_the_frame_43;Frame 43 Off=media_player.turn_off:media_player.samsung_the_frame_43;Frame 43 Art=samsungtv_smart.set_art_mode:media_player.samsung_the_frame_43', matrix_sources: '1=Google TV 1;2=Google TV 2;3=Magic Mirror;4=Dashboard;5=Security Cams;6=Wall Plate 1;7=Wall Plate 2;8=Wall Plate 3' }],
   }));
   const child = spawn(process.execPath, [path.join(__dirname, '../neeo_bridge/app/src/index.js')], {
     env: { ...process.env, DATA_DIR: dataDir, HA_URL: `http://127.0.0.1:${HA_PORT}`, HA_TOKEN: 'test' },
@@ -121,9 +126,10 @@ const check = (cond, msg) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${msg}`);
   check(!!registered, `adapter registered with Brain (${registered && registered.name} @ ${registered && registered.baseUrl})`);
   const base = registered.baseUrl;
 
+  const findDevEarly = async (name) => ((await getJson(`${base}/db/search?q=${encodeURIComponent(name)}`)).find((x) => x.item.name === name) || {}).item;
   const search = await getJson(`${base}/db/search?q=home%20assistant`);
   const names = search.map((x) => x.item.name);
-  check(names.includes('HA Living Room') && names.includes('HA Main Bedroom'), `Brain search finds rooms: ${names.join(', ')}`);
+  check(names.includes('HA Living Room') && !!(await findDevEarly('HA Main Bedroom')), `Brain search finds rooms: ${names.join(', ')}`);
   check(!names.includes('HA Rack'), 'fan was moved into Living Room by area_overrides (no "Rack" device)');
 
   const lr = search.find((x) => x.item.name === 'HA Living Room').item;
@@ -318,6 +324,41 @@ const check = (cond, msg) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${msg}`);
     check(calls[2] === 'climate.set_hvac_mode climate.nest_learning_thermostat_4th_gen {"hvac_mode":"heat"}' && calls.length === 3, 'Heat button sets mode; POWER ON does nothing');
     check(now && now.value === '69°F · 48% humidity' && status && status.value === 'Cooling · set to 70°F', 'readouts show inside temp/humidity and status');
   }
+
+  // Living Room TV: Google TV keys, Denon volume/inputs, power for TV + receiver + streamer
+  const lt = await findDev('HA Living Room TV');
+  check(!!lt, 'Living Room TV device exists');
+  if (lt) {
+    const LT = lt.adapterName;
+    const labels = (lt.capabilities || []).filter((c) => /^INPUT /.test(decodeURIComponent(c.name))).map((c) => decodeURIComponent(c.label));
+    calls.length = 0;
+    for (const b of ['CURSOR UP', 'CURSOR ENTER', 'GUIDE', 'PLAY', 'VOLUME UP', 'MUTE TOGGLE', 'INPUT LIVING ROOM TV', 'POWER ON']) await getJson(`${base}/device/${LT}/${encodeURIComponent(b)}/default`);
+    await sleep(500);
+    console.log('  LR TV inputs:', labels.join(', '));
+    console.log('  LR TV calls:\n   - ' + calls.join('\n   - '));
+    const want = [
+      'remote.send_command remote.living_room_google_stream {"command":"DPAD_UP"}',
+      'remote.send_command remote.living_room_google_stream {"command":"DPAD_CENTER"}',
+      'remote.send_command remote.living_room_google_stream {"command":"SETTINGS"}',
+      'remote.send_command remote.living_room_google_stream {"command":"MEDIA_PLAY_PAUSE"}',
+      'media_player.volume_up media_player.denon_zone1 {}',
+      'media_player.volume_mute media_player.denon_zone1 {"is_volume_muted":true}',
+      'media_player.select_source media_player.denon_zone1 {"source":"Living Room TV"}',
+      'media_player.turn_on media_player.85_qled {}',
+      'media_player.turn_on media_player.denon_zone1 {}',
+      'media_player.turn_on media_player.living_room_google_stream {}',
+    ];
+    check(want.every((w) => calls.includes(w)), 'Google TV keys, Denon volume/mute/input, and power-on of all three');
+    check(labels.join('|') === 'Living Room TV|TV Audio|Game|Blu-ray', 'only the listed receiver inputs, with readable labels');
+  }
+  const lb = await findDev('HA Living Room Blinds');
+  if (lb) {
+    calls.length = 0;
+    await getJson(`${base}/device/${lb.adapterName}/${encodeURIComponent('BLINDS CLOSE')}/default`);
+    await getJson(`${base}/device/${lb.adapterName}/blind1/default/30`);
+    await sleep(400);
+    check(calls[0] === 'cover.close_cover cover.downstairs_shades {}' && calls[1] === 'cover.set_cover_position cover.shade_driveway_cover {"position":30}', 'blinds: top buttons use the downstairs group, sliders the single shades');
+  } else check(false, 'Living Room Blinds device exists');
 
   // Blinds group: one slider per shade, Open/Close All
   const bl = await findDev('HA Kevin Room Blinds');
