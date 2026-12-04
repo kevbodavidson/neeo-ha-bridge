@@ -103,7 +103,7 @@ const check = (cond, msg) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${msg}`);
   fs.writeFileSync(path.join(dataDir, 'options.json'), JSON.stringify({
     label: 'neeo', brains: [`127.0.0.1:${BRAIN_PORT}`], advertise_ip: '127.0.0.1', port: SDK_PORT,
     area_overrides: ['fan.living_room_ceiling_fan=living_room'], log_level: 'info',
-    tvs: [{ name: 'Frame 65', remote: 'remote.samsung_the_frame_65', power_on: 'media_player.samsung_the_frame_65_3', power_off: 'media_player.65_frame_tv', inputs: 'media_player.samsung_the_frame_65_3', state: 'media_player.samsung_the_frame_65_3', art_mode: 'script.activate65_frame_art_mode', matrix_outputs: '5,8', matrix_sources: '1=Google TV 1;2=Google TV 2;3=Magic Mirror;4=Dashboard;5=Security Cams;6=Wall Plate 1;7=Wall Plate 2;8=Wall Plate 3' }],
+    tvs: [{ name: 'Frame 65', remote: 'remote.samsung_the_frame_65', power_on: 'media_player.samsung_the_frame_65_3', power_off: 'media_player.65_frame_tv', inputs: 'media_player.samsung_the_frame_65_3', state: 'media_player.samsung_the_frame_65_3', art_mode: 'script.activate65_frame_art_mode', matrix_outputs: '5,8', extra_buttons: 'Frame 43 On=media_player.turn_on:media_player.samsung_the_frame_43;Frame 43 Off=media_player.turn_off:media_player.samsung_the_frame_43;Frame 43 Art=samsungtv_smart.set_art_mode:media_player.samsung_the_frame_43', matrix_sources: '1=Google TV 1;2=Google TV 2;3=Magic Mirror;4=Dashboard;5=Security Cams;6=Wall Plate 1;7=Wall Plate 2;8=Wall Plate 3' }],
   }));
   const child = spawn(process.execPath, [path.join(__dirname, '../neeo_bridge/app/src/index.js')], {
     env: { ...process.env, DATA_DIR: dataDir, HA_URL: `http://127.0.0.1:${HA_PORT}`, HA_TOKEN: 'test' },
@@ -208,7 +208,11 @@ const check = (cond, msg) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${msg}`);
   await sleep(500);
   console.log('  matrix calls:', JSON.stringify(calls));
   check(calls.includes('pyscript.orei_set_route undefined {"input_id":3,"output_id":[5,8]}') && calls.includes('pyscript.orei_set_route undefined {"input_id":1,"output_id":[5,8]}'), 'matrix button and list both route the input to outputs 5 and 8');
-  if (JSON.stringify(calls) !== JSON.stringify(want)) console.log('  GOT', JSON.stringify(calls, null, 1));
+  calls.length = 0;
+  for (const b of ['EXTRA 1', 'EXTRA 2', 'EXTRA 3']) await getJson(`${base}/device/${tdid}/${encodeURIComponent(b)}/default`);
+  await sleep(300);
+  console.log('  extra calls:', JSON.stringify(calls));
+  check(calls.length === 3 && calls[0] === 'media_player.turn_on media_player.samsung_the_frame_43 {}' && calls[1].startsWith('media_player.turn_off') && calls[2].startsWith('samsungtv_smart.set_art_mode'), 'Frame 43 extra buttons call the right HA actions');
   // Burst: 6 quick volume-up presses fired together should reach HA in at most 2 calls, all 6 keys, in order
   haDelay = 1000; // like the real Samsung integration
   calls.length = 0;

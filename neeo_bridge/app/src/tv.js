@@ -62,6 +62,21 @@ function parseMatrix(tv) {
   };
 }
 
+// "Label=domain.service:entity_id" entries separated by ';'. A bare "Label=script.x" or
+// "Label=scene.x" runs that script/scene.
+function parseExtras(tv) {
+  return String(tv.extra_buttons || '').split(/[;\n]+/).map((part, i) => {
+    const m = part.trim().match(/^([^=]+)=\s*([a-z_]+)\.([a-z0-9_]+)(?::\s*(\S+))?$/i);
+    if (!m) return null;
+    let [, label, domain, service, entity] = m;
+    if (!entity && (domain === 'script' || domain === 'scene')) {
+      entity = `${domain}.${service}`;
+      service = 'turn_on';
+    }
+    return { label: label.trim(), domain, service, entity, button: `EXTRA ${i + 1}` };
+  }).filter(Boolean);
+}
+
 function buildTvDevice(tv, ctx) {
   const { ha, states } = ctx;
   const st = (id) => (id && states[id]) || { state: 'unavailable', attributes: {} };
@@ -111,6 +126,17 @@ function buildTvDevice(tv, ctx) {
       : svc('samsungtv_smart', 'set_art_mode', tv.art_mode));
   }
 
+  // Extra shortcut buttons calling any HA action, e.g. power for a second TV fed by the matrix:
+  // extra_buttons: "Frame 43 On=media_player.turn_on:media_player.x;Frame 43 Off=media_player.turn_off:media_player.x"
+  const extras = parseExtras(tv);
+  for (const ex of extras) {
+    actions[ex.button] = () => {
+      log.info('TV %s: extra button %s -> %s.%s %s', tv.name, ex.label, ex.domain, ex.service, ex.entity || '');
+      return ha.callService(ex.domain, ex.service, ex.entity ? { entity_id: ex.entity } : undefined)
+        .catch((e) => log.error('%s.%s failed: %s', ex.domain, ex.service, e.message));
+    };
+  }
+
   const device = neeoapi
     .buildDevice(`HA ${tv.name}`)
     .setManufacturer('Home Assistant')
@@ -130,6 +156,7 @@ function buildTvDevice(tv, ctx) {
   for (const name of Object.keys(inputs)) device.addButton({ name, label: name.replace(/^INPUT /, '') });
   if (tv.art_mode) device.addButton({ name: 'ART MODE', label: 'Art Mode' });
   for (const src of matrix.sources) device.addButton({ name: src.button, label: src.name.slice(0, 24) });
+  for (const ex of extras) device.addButton({ name: ex.button, label: ex.label.slice(0, 24) });
   if (matrix.sources.length) {
     // A list on its own page: add "Matrix Sources" as a shortcut and it opens the full source list.
     device.addDirectory({ name: 'matrixsources', label: 'Matrix Sources' }, {
