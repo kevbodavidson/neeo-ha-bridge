@@ -49,6 +49,13 @@ function swatchPng(hex, size = 160) {
 function startImageServer(port) {
   const server = http.createServer((req, res) => {
     log.debug('image request %s from %s', req.url, req.socket.remoteAddress);
+    const ic = req.url.match(/^\/icon\/([a-z0-9-]+)\.png(?:\?.*)?$/);
+    if (ic) {
+      const icon = iconPng(ic[1]);
+      if (!icon) { res.writeHead(404); return res.end(); }
+      res.writeHead(200, { 'Content-Type': 'image/png', 'Content-Length': icon.length, 'Cache-Control': 'public, max-age=86400' });
+      return res.end(icon);
+    }
     const m = req.url.match(/^\/swatch\/([0-9a-fA-F]{6})\.png(?:\?.*)?$/);
     if (!m) { res.writeHead(404); return res.end(); }
     const png = swatchPng(m[1].toLowerCase(), /large/.test(req.url) ? 320 : 160);
@@ -60,6 +67,31 @@ function startImageServer(port) {
   return server;
 }
 
+// Material Design Icons rendered white on a dark rounded tile, served at /icon/<mdi-name>.png
+const fs = require('fs');
+const path = require('path');
+let Resvg = null;
+try { ({ Resvg } = require('@resvg/resvg-js')); } catch (e) { log.warn('Icon renderer unavailable: %s', e.message); }
+const MDI_DIR = path.join(path.dirname(require.resolve('@mdi/svg/package.json')), 'svg');
+const iconCache = new Map();
+
+function iconPng(name, size = 160) {
+  const key = `${name}:${size}`;
+  if (iconCache.has(key)) return iconCache.get(key);
+  if (!Resvg || !/^[a-z0-9-]+$/.test(name)) return null;
+  let svg;
+  try { svg = fs.readFileSync(path.join(MDI_DIR, `${name}.svg`), 'utf8'); } catch (e) { return null; }
+  const d = (svg.match(/ d="([^"]+)"/) || [])[1];
+  if (!d) return null;
+  const tile = `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 24 24">`
+    + '<rect x="0" y="0" width="24" height="24" rx="5" fill="#2b2f36"/>'
+    + `<g transform="translate(4.5 4.5) scale(0.625)"><path fill="#ffffff" d="${d}"/></g></svg>`;
+  const png = Buffer.from(new Resvg(tile, { fitTo: { mode: 'width', value: size } }).render().asPng());
+  if (iconCache.size > 300) iconCache.clear();
+  iconCache.set(key, png);
+  return png;
+}
+
 const toHex = ([r, g, b]) => [r, g, b].map((v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join('');
 
-module.exports = { startImageServer, swatchPng, toHex };
+module.exports = { startImageServer, swatchPng, iconPng, toHex };

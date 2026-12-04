@@ -68,7 +68,7 @@ async function main() {
   }
   for (const tv of opts.tvs) {
     try {
-      built.push({ room: { name: tv.name, entities: [] }, tv: true, ...buildTvDevice(tv, { ha, states, driverVersion }) });
+      built.push({ room: { name: tv.name, entities: [] }, tv: true, ...buildTvDevice(tv, { ha, states, driverVersion, imageBase }) });
     } catch (e) { log.error('TV "%s" skipped: %s', tv.name, e.message); }
   }
   for (const b of built) {

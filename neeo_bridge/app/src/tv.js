@@ -32,11 +32,28 @@ function inputName(source) {
   return 'INPUT ' + s.toUpperCase().slice(0, 30);
 }
 
+// Default icon for a source from its name (Material Design Icons names).
+function guessIcon(name) {
+  const n = name.toLowerCase();
+  const rules = [
+    [/google|chromecast/, 'google'], [/apple ?tv|apple/, 'apple'], [/roku/, 'television-box'],
+    [/fire ?tv|amazon/, 'amazon'], [/shield|nvidia/, 'nvidia'], [/plex/, 'plex'], [/netflix/, 'netflix'],
+    [/mirror/, 'mirror'], [/dashboard/, 'monitor-dashboard'], [/cam|security|cctv/, 'cctv'],
+    [/wall ?plate|hdmi/, 'video-input-hdmi'], [/xbox/, 'microsoft-xbox'], [/playstation|ps\d/, 'sony-playstation'],
+    [/switch|nintendo/, 'nintendo-switch'], [/game|console/, 'gamepad-variant'], [/pc|computer|laptop/, 'laptop'],
+    [/cable|sat|dvr|tivo/, 'set-top-box'], [/blu.?ray|dvd/, 'disc-player'], [/music|sonos|audio/, 'music'],
+  ];
+  const hit = rules.find(([re]) => re.test(n));
+  return hit ? hit[1] : 'video-input-hdmi';
+}
+
 function parseMatrix(tv) {
   const outputs = String(tv.matrix_outputs || '').split(/[,\s]+/).map(Number).filter((n) => n > 0);
   const sources = String(tv.matrix_sources || '').split(/[;\n]+/).map((part) => {
-    const m = part.trim().match(/^(\d+)\s*=\s*(.+)$/);
-    return m ? { input: Number(m[1]), name: m[2].trim(), button: `SOURCE ${m[1]}` } : null;
+    // "3=Magic Mirror" or "3=Magic Mirror|mdi:mirror"
+    const m = part.trim().match(/^(\d+)\s*=\s*([^|]+?)\s*(?:\|\s*(?:mdi:)?([a-z0-9-]+))?$/);
+    if (!m) return null;
+    return { input: Number(m[1]), name: m[2].trim(), icon: m[3] || guessIcon(m[2]), button: `SOURCE ${m[1]}` };
   }).filter(Boolean);
   return {
     service: tv.matrix_service || 'pyscript.orei_set_route',
@@ -119,7 +136,12 @@ function buildTvDevice(tv, ctx) {
       getter: () => {
         log.info('TV %s: matrix source list opened', tv.name);
         const list = neeoapi.buildBrowseList({ title: 'Matrix Sources', totalMatchingItems: matrix.sources.length });
-        list.addListItems(matrix.sources.map((src) => ({ title: src.name, label: `Input ${src.input}`, actionIdentifier: src.button })));
+        list.addListItems(matrix.sources.map((src) => ({
+          title: src.name,
+          label: `Input ${src.input}`,
+          actionIdentifier: src.button,
+          ...(ctx.imageBase ? { thumbnailUri: `${ctx.imageBase}/icon/${src.icon}.png` } : {}),
+        })));
         return list;
       },
       action: (_id, params) => {
@@ -157,4 +179,4 @@ function buildTvDevice(tv, ctx) {
   return { device, notify, entityIds: stateEntity ? [stateEntity] : [], buttonCount: Object.keys(actions).length };
 }
 
-module.exports = { buildTvDevice, inputName, SAMSUNG_KEYS, LAYOUT_VERSION, parseMatrix };
+module.exports = { buildTvDevice, inputName, SAMSUNG_KEYS, LAYOUT_VERSION, parseMatrix, guessIcon };

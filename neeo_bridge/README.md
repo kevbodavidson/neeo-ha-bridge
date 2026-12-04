@@ -28,7 +28,7 @@ State is two-way: if you change a light in Home Assistant, the switches and slid
   - `inputs`: the media_player whose source list becomes the INPUT buttons.
   - `state`: the entity whose on/off state the Brain shows.
   - `art_mode`: a script, or a `samsungtv_smart` media_player, for Frame Art Mode.
-  - `matrix_outputs` / `matrix_sources` / `matrix_service`: optional HDMI matrix sources for this TV. Example: `matrix_outputs: "5,8"` and `matrix_sources: "1=Google TV 1;2=Google TV 2;3=Magic Mirror"`. Each source becomes a button, and a **Matrix Sources** list that opens on its own page when you add it as a shortcut. `matrix_service` defaults to `pyscript.orei_set_route` and is called with `input_id` and `output_id`.
+  - `matrix_outputs` / `matrix_sources` / `matrix_service`: optional HDMI matrix sources for this TV. Example: `matrix_outputs: "5,8"` and `matrix_sources: "1=Google TV 1;2=Google TV 2;3=Magic Mirror"`. Each source becomes a button, and a **Matrix Sources** list that opens on its own page when you add it as a shortcut. `matrix_service` defaults to `pyscript.orei_set_route` and is called with `input_id` and `output_id`. Each source gets an icon in the list, picked from its name (Google, mirror, dashboard, cameras, HDMI…); set one yourself with `|mdi:<icon>`, e.g. `3=Magic Mirror|mdi:mirror`.
 
 ## One device per light and per shade
 

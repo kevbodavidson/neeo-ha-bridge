@@ -4,9 +4,13 @@
   "private": true,
   "description": "Expose Home Assistant entities (by label, grouped by area) to NEEO Brains",
   "main": "src/index.js",
-  "scripts": { "start": "node src/index.js" },
+  "scripts": {
+    "start": "node src/index.js"
+  },
   "license": "MIT",
   "dependencies": {
+    "@mdi/svg": "^7.4.47",
+    "@resvg/resvg-js": "^2.6.2",
     "neeo-sdk": "0.53.8",
     "ws": "^8.18.0"
   }
