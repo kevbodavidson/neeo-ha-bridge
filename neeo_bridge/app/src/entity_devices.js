@@ -3,6 +3,7 @@
 const neeoapi = require('neeo-sdk');
 const log = require('./log');
 const { toHex } = require('./images');
+const { hideFromNowActive } = require('./nowactive');
 
 const pct = (v) => Math.max(0, Math.min(100, Math.round(Number(v) || 0)));
 const short = (label, max = 24) => (label.length > max ? label.slice(0, max - 1) + '…' : label);
@@ -209,7 +210,8 @@ function buildLightDevice(e, ctx, style = 'lights') {
 
   device.addPowerStateSensor({ getter: () => isOn() });
   handler(device, actions, label);
-  const notify = wireNotifications(device, watched, isOn);
+  const notify = wireNotifications(device, watched, null);
+  hideFromNowActive(device, actions, label);
   return { device, notify, entityIds: [e.entityId], buttonCount: Object.keys(actions).length, label };
 }
 
@@ -260,6 +262,7 @@ function buildShadeDevice(e, ctx) {
   }
   handler(device, actions, label);
   const notify = wireNotifications(device, watched, null);
+  hideFromNowActive(device, actions, label);
   return { device, notify, entityIds: [e.entityId], buttonCount: Object.keys(actions).length, label };
 }
 
@@ -323,6 +326,7 @@ function buildBlindsGroupDevice(group, ctx) {
   });
   handler(device, actions, label);
   const notify = wireNotifications(device, watched, null);
+  hideFromNowActive(device, actions, label);
   return { device, notify, entityIds: ids, buttonCount: Object.keys(actions).length, label };
 }
 

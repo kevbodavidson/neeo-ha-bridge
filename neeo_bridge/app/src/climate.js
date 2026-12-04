@@ -4,6 +4,7 @@
 // temperature / humidity readouts, and the hard keys nudge the set point.
 const neeoapi = require('neeo-sdk');
 const log = require('./log');
+const { hideFromNowActive } = require('./nowactive');
 
 const MODE_LABELS = { off: 'Off', heat: 'Heat', cool: 'Cool', heat_cool: 'Heat/Cool', auto: 'Auto', dry: 'Dry', fan_only: 'Fan' };
 const HVAC_ACTION = { heating: 'Heating', cooling: 'Cooling', idle: 'Idle', off: 'Off', drying: 'Drying', fan: 'Fan' };
@@ -126,6 +127,7 @@ function buildThermostatDevice(cfg, ctx) {
 
   let sendUpdate = null;
   device.registerSubscriptionFunction((update) => { sendUpdate = update; });
+  hideFromNowActive(device, actions, label);
   const last = {};
   const notify = () => {
     if (!sendUpdate) return;

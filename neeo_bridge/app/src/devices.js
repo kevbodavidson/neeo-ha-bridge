@@ -2,6 +2,7 @@
 // Turns each room (area) into one NEEO device whose buttons, switches and sliders drive Home Assistant.
 const neeoapi = require('neeo-sdk');
 const log = require('./log');
+const { hideFromNowActive } = require('./nowactive');
 
 function slug(entityId) {
   return entityId.replace(/[^a-zA-Z0-9]/g, '_').slice(0, 40);
@@ -240,6 +241,7 @@ function buildShadesDevice(room, ctx) {
     return fn();
   });
 
+  hideFromNowActive(device, actions, `HA ${room.name} Shades`);
   return { device, notify: () => {}, entityIds: [], buttonCount: Object.keys(actions).length };
 }
 
