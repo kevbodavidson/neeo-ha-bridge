@@ -8,6 +8,7 @@ const { HomeAssistant } = require('./ha');
 const { loadOptions, haConnection, readState, writeState } = require('./config');
 const { buildRooms, signature } = require('./model');
 
+const MIN_DRIVER_VERSION = 10;
 const workers = new Map(); // brainHost -> child
 let stopping = false;
 let currentVersion = 1;
@@ -62,10 +63,17 @@ async function main() {
     const sig = signature(rooms) + ':' + require('crypto').createHash('sha1').update(JSON.stringify(tvShape)).digest('hex').slice(0, 12);
     const state = readState();
     if (state.signature !== sig) {
-      state.version = (state.version || 0) + 1;
+      // Never report a lower version than the Brain already has: a reinstall starts with empty
+      // storage, and a Brain that holds a newer version than the driver stops talking to it.
+      state.version = Math.max((state.version || 0) + 1, MIN_DRIVER_VERSION);
       state.signature = sig;
       writeState(state);
       log.info('Device layout changed, NEEO driver version is now %d', state.version);
+    }
+    if ((state.version || 0) < MIN_DRIVER_VERSION) {
+      state.version = MIN_DRIVER_VERSION;
+      writeState(state);
+      log.info('NEEO driver version raised to %d', state.version);
     }
     currentVersion = state.version;
     return sig;
