@@ -1,6 +1,16 @@
 'use strict';
 // One worker per NEEO Brain: exposes every labelled Home Assistant room as a NEEO device and keeps it in sync.
 const os = require('os');
+
+// The NEEO SDK derives every device ID (and the adapter ID) from os.hostname() + the device name.
+// An app's container hostname changes when it is reinstalled from another repository, which would
+// orphan every device already added on the Brain. Pin it to a fixed seed instead.
+// 'local-neeo-bridge' is the hostname the first install ran under, so existing devices keep their IDs.
+const ID_SEED = process.env.NEEO_ID_SEED || 'local-neeo-bridge';
+const realHostname = os.hostname;
+os.hostname = () => ID_SEED;
+os.realHostname = realHostname;
+
 const neeoapi = require('neeo-sdk');
 const log = require('./log');
 const { HomeAssistant } = require('./ha');
