@@ -19,7 +19,7 @@ const SAMSUNG_KEYS = {
 for (let d = 0; d <= 9; d++) SAMSUNG_KEYS[`DIGIT ${d}`] = `KEY_${d}`;
 
 // Bump when the TV button layout changes so the Brain refreshes the device.
-const LAYOUT_VERSION = 2;
+const LAYOUT_VERSION = 3;
 
 const ON_STATES = ['on', 'playing', 'paused', 'idle', 'buffering'];
 
@@ -30,6 +30,19 @@ function inputName(source) {
   const m = s.match(/^hdmi ?(\d+)$/);
   if (m) return `INPUT HDMI ${m[1]}`;
   return 'INPUT ' + s.toUpperCase().slice(0, 30);
+}
+
+function parseMatrix(tv) {
+  const outputs = String(tv.matrix_outputs || '').split(/[,\s]+/).map(Number).filter((n) => n > 0);
+  const sources = String(tv.matrix_sources || '').split(/[;\n]+/).map((part) => {
+    const m = part.trim().match(/^(\d+)\s*=\s*(.+)$/);
+    return m ? { input: Number(m[1]), name: m[2].trim(), button: `SOURCE ${m[1]}` } : null;
+  }).filter(Boolean);
+  return {
+    service: tv.matrix_service || 'pyscript.orei_set_route',
+    outputs,
+    sources: outputs.length ? sources : [],
+  };
 }
 
 function buildTvDevice(tv, ctx) {
@@ -63,6 +76,18 @@ function buildTvDevice(tv, ctx) {
   }
   Object.assign(actions, inputs);
 
+  // HDMI matrix sources for this TV (e.g. an OREI matrix driven by a pyscript action).
+  // matrix_sources: "1=Google TV 1;2=Google TV 2"  matrix_outputs: "5,8"
+  const matrix = parseMatrix(tv);
+  for (const src of matrix.sources) {
+    actions[src.button] = () => {
+      const [domain, service] = matrix.service.split('.');
+      log.info('TV %s: matrix input %d -> outputs %j (%s)', tv.name, src.input, matrix.outputs, src.name);
+      return ha.callService(domain, service, undefined, { input_id: src.input, output_id: matrix.outputs })
+        .catch((e) => log.error('%s failed: %s', matrix.service, e.message));
+    };
+  }
+
   if (tv.art_mode) {
     actions['ART MODE'] = () => (tv.art_mode.startsWith('script.')
       ? svc('script', 'turn_on', tv.art_mode)
@@ -87,6 +112,22 @@ function buildTvDevice(tv, ctx) {
     .addButton({ name: 'EXIT', label: 'Exit' });
   for (const name of Object.keys(inputs)) device.addButton({ name, label: name.replace(/^INPUT /, '') });
   if (tv.art_mode) device.addButton({ name: 'ART MODE', label: 'Art Mode' });
+  for (const src of matrix.sources) device.addButton({ name: src.button, label: src.name.slice(0, 24) });
+  if (matrix.sources.length) {
+    // A list on its own page: add "Matrix Sources" as a shortcut and it opens the full source list.
+    device.addDirectory({ name: 'matrixsources', label: 'Matrix Sources' }, {
+      getter: () => {
+        log.info('TV %s: matrix source list opened', tv.name);
+        const list = neeoapi.buildBrowseList({ title: 'Matrix Sources', totalMatchingItems: matrix.sources.length });
+        list.addListItems(matrix.sources.map((src) => ({ title: src.name, label: `Input ${src.input}`, actionIdentifier: src.button })));
+        return list;
+      },
+      action: (_id, params) => {
+        const fn = actions[params && params.actionIdentifier];
+        if (fn) return fn();
+      },
+    });
+  }
 
   const stateEntity = tv.state || tv.power_on || tv.inputs;
   const isOn = () => ON_STATES.includes(st(stateEntity).state);
@@ -116,4 +157,4 @@ function buildTvDevice(tv, ctx) {
   return { device, notify, entityIds: stateEntity ? [stateEntity] : [], buttonCount: Object.keys(actions).length };
 }
 
-module.exports = { buildTvDevice, inputName, SAMSUNG_KEYS, LAYOUT_VERSION };
+module.exports = { buildTvDevice, inputName, SAMSUNG_KEYS, LAYOUT_VERSION, parseMatrix };

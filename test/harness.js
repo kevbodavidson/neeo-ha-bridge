@@ -49,10 +49,10 @@ wss.on('connection', (ws) => {
     if (m.type === 'config/area_registry/list') return reply([{ area_id: 'living_room', name: 'Living Room' }, { area_id: 'main_bedroom', name: 'Main Bedroom' }, { area_id: 'rack', name: 'Rack' }]);
     if (m.type === 'subscribe_events') { subs.push({ ws, id: m.id, type: m.event_type }); return reply(null); }
     if (m.type === 'call_service') {
-      calls.push(`${m.domain}.${m.service} ${m.target.entity_id} ${JSON.stringify(m.service_data)}`);
+      calls.push(`${m.domain}.${m.service} ${m.target && m.target.entity_id} ${JSON.stringify(m.service_data)}`);
       if (haDelay) setTimeout(() => reply({}), haDelay); else reply({});
       // emulate HA state change for lights
-      if (m.domain === 'light') {
+      if (m.domain === 'light' && m.target) {
         const s = states[m.target.entity_id];
         const ns = { ...s, state: m.service === 'turn_off' ? 'off' : 'on', attributes: { ...s.attributes, brightness: m.service_data.brightness_pct ? Math.round(m.service_data.brightness_pct * 2.55) : s.attributes.brightness } };
         states[ns.entity_id] = ns;
@@ -103,7 +103,7 @@ const check = (cond, msg) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${msg}`);
   fs.writeFileSync(path.join(dataDir, 'options.json'), JSON.stringify({
     label: 'neeo', brains: [`127.0.0.1:${BRAIN_PORT}`], advertise_ip: '127.0.0.1', port: SDK_PORT,
     area_overrides: ['fan.living_room_ceiling_fan=living_room'], log_level: 'info',
-    tvs: [{ name: 'Frame 65', remote: 'remote.samsung_the_frame_65', power_on: 'media_player.samsung_the_frame_65_3', power_off: 'media_player.65_frame_tv', inputs: 'media_player.samsung_the_frame_65_3', state: 'media_player.samsung_the_frame_65_3', art_mode: 'script.activate65_frame_art_mode' }],
+    tvs: [{ name: 'Frame 65', remote: 'remote.samsung_the_frame_65', power_on: 'media_player.samsung_the_frame_65_3', power_off: 'media_player.65_frame_tv', inputs: 'media_player.samsung_the_frame_65_3', state: 'media_player.samsung_the_frame_65_3', art_mode: 'script.activate65_frame_art_mode', matrix_outputs: '5,8', matrix_sources: '1=Google TV 1;2=Google TV 2;3=Magic Mirror;4=Dashboard;5=Security Cams;6=Wall Plate 1;7=Wall Plate 2;8=Wall Plate 3' }],
   }));
   const child = spawn(process.execPath, [path.join(__dirname, '../neeo_bridge/app/src/index.js')], {
     env: { ...process.env, DATA_DIR: dataDir, HA_URL: `http://127.0.0.1:${HA_PORT}`, HA_TOKEN: 'test' },
@@ -193,6 +193,17 @@ const check = (cond, msg) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${msg}`);
     'media_player.turn_off media_player.65_frame_tv {}',
   ];
   check(JSON.stringify(calls) === JSON.stringify(want), 'TV buttons map to the right HA calls');
+  // Matrix sources: button + list page
+  calls.length = 0;
+  await getJson(`${base}/device/${tdid}/${encodeURIComponent('SOURCE 3')}/default`);
+  const postJ = (url, body) => new Promise((res, rej) => { const u = new URL(url); const data = JSON.stringify(body); const r = http.request({ hostname: u.hostname, port: u.port, path: u.pathname, method: 'POST', headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(data) } }, (resp) => { let b = ''; resp.on('data', (d) => (b += d)); resp.on('end', () => { try { res(JSON.parse(b)); } catch (e) { rej(new Error(b)); } }); }); r.on('error', rej); r.end(data); });
+  const srcList = await postJ(`${base}/device/${tdid}/matrixsources/default`, { browseIdentifier: '', offset: 0, limit: 64 });
+  const titles = (srcList.items || []).map((i) => i.title).filter(Boolean);
+  check(titles.length === 8 && titles[0] === 'Google TV 1' && titles[7] === 'Wall Plate 3', `Matrix Sources page lists the 8 sources (${titles.join(', ')})`);
+  await postJ(`${base}/device/${tdid}/matrixsources/default/action`, { actionIdentifier: 'SOURCE 1' });
+  await sleep(500);
+  console.log('  matrix calls:', JSON.stringify(calls));
+  check(calls.includes('pyscript.orei_set_route undefined {"input_id":3,"output_id":[5,8]}') && calls.includes('pyscript.orei_set_route undefined {"input_id":1,"output_id":[5,8]}'), 'matrix button and list both route the input to outputs 5 and 8');
   if (JSON.stringify(calls) !== JSON.stringify(want)) console.log('  GOT', JSON.stringify(calls, null, 1));
   // Burst: 6 quick volume-up presses fired together should reach HA in at most 2 calls, all 6 keys, in order
   haDelay = 1000; // like the real Samsung integration
