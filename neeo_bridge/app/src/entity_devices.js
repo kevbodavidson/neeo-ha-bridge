@@ -263,4 +263,67 @@ function buildShadeDevice(e, ctx) {
   return { device, notify, entityIds: [e.entityId], buttonCount: Object.keys(actions).length, label };
 }
 
-module.exports = { buildLightDevice, buildShadeDevice, lightDeviceName, shadeDeviceName, short, PALETTE };
+/**
+ * A group of shades on one screen: one height slider per shade (shown as shortcuts),
+ * Open All / Close All / Stop All, and the arrow keys move every shade in the group.
+ * group: { name: 'Kevin Room Blinds', covers: [{ entityId, name }] }
+ */
+function buildBlindsGroupDevice(group, ctx) {
+  const { ha, states } = ctx;
+  const label = `HA ${group.name}`;
+  const ids = group.covers.map((c) => c.entityId);
+  const st = (id) => states[id] || { state: 'unavailable', attributes: {} };
+  const posOf = (id) => pct(st(id).attributes.current_position ?? (st(id).state === 'open' ? 100 : 0));
+  const call = (service, target, data) => ha.callService('cover', service, { entity_id: target }, data)
+    .catch((e) => log.error('cover.%s on %j failed: %s', service, target, e.message));
+  const stopAll = () => {
+    const stoppable = ids.filter((id) => ((st(id).attributes.supported_features || 0) & 8));
+    return stoppable.length ? call('stop_cover', stoppable) : undefined;
+  };
+  const nudgeAll = (d) => Promise.all(ids.map((id) => call('set_cover_position', id, { position: pct(posOf(id) + d) })));
+
+  const device = neeoapi.buildDevice(label)
+    .setManufacturer('Home Assistant')
+    .setType('MEDIAPLAYER')
+    .addAdditionalSearchToken('home assistant')
+    .addAdditionalSearchToken('shade')
+    .addAdditionalSearchToken('blinds')
+    .setDriverVersion(ctx.driverVersion)
+    .addButtonGroup('Power')
+    .addButtonGroup('Controlpad')
+    .addButton({ name: 'BLINDS OPEN', label: 'Open All' })
+    .addButton({ name: 'BLINDS CLOSE', label: 'Close All' })
+    .addButton({ name: 'BLINDS STOP', label: 'Stop All' })
+    .addButton({ name: 'BLINDS 50', label: 'All 50%' });
+  const actions = {
+    'POWER ON': () => undefined, // opening the screen never moves the blinds
+    'POWER OFF': () => undefined,
+    'BLINDS OPEN': () => call('open_cover', ids),
+    'BLINDS CLOSE': () => call('close_cover', ids),
+    'BLINDS STOP': stopAll,
+    'BLINDS 50': () => call('set_cover_position', ids, { position: 50 }),
+    'CURSOR UP': () => call('open_cover', ids),
+    'CURSOR DOWN': () => call('close_cover', ids),
+    'CURSOR ENTER': stopAll,
+    'CURSOR RIGHT': () => nudgeAll(10),
+    'CURSOR LEFT': () => nudgeAll(-10),
+  };
+  const watched = [];
+  group.covers.forEach((c, i) => {
+    const comp = `blind${i + 1}`;
+    device.addSlider({ name: comp, label: short(c.name), range: [0, 100], unit: '%' }, {
+      getter: () => posOf(c.entityId),
+      setter: (_id, v) => call('set_cover_position', c.entityId, { position: pct(v) }),
+    });
+    watched.push({ component: comp, value: () => posOf(c.entityId) });
+    actions[`OPEN ${i + 1}`] = () => call('open_cover', c.entityId);
+    actions[`CLOSE ${i + 1}`] = () => call('close_cover', c.entityId);
+    device.addButton({ name: `OPEN ${i + 1}`, label: short(`${c.name} Open`) });
+    device.addButton({ name: `CLOSE ${i + 1}`, label: short(`${c.name} Close`) });
+  });
+  handler(device, actions, label);
+  const notify = wireNotifications(device, watched, null);
+  return { device, notify, entityIds: ids, buttonCount: Object.keys(actions).length, label };
+}
+
+module.exports = { buildBlindsGroupDevice, buildLightDevice, buildShadeDevice, lightDeviceName, shadeDeviceName, short, PALETTE };

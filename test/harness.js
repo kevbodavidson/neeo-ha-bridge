@@ -103,6 +103,7 @@ const check = (cond, msg) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${msg}`);
   fs.writeFileSync(path.join(dataDir, 'options.json'), JSON.stringify({
     label: 'neeo', brains: [`127.0.0.1:${BRAIN_PORT}`], advertise_ip: '127.0.0.1', port: SDK_PORT,
     area_overrides: ['fan.living_room_ceiling_fan=living_room'], log_level: 'info',
+    blinds: [{ name: 'Kevin Room Blinds', covers: 'cover.shade_main_room_cover, cover.shade_driveway_cover,cover.shade_front_door_cover' }],
     tvs: [{ name: 'Frame 65', remote: 'remote.samsung_the_frame_65', power_on: 'media_player.samsung_the_frame_65_3', power_off: 'media_player.65_frame_tv', inputs: 'media_player.samsung_the_frame_65_3', state: 'media_player.samsung_the_frame_65_3', art_mode: 'script.activate65_frame_art_mode', matrix_outputs: '5,8', extra_buttons: 'Frame 43 On=media_player.turn_on:media_player.samsung_the_frame_43;Frame 43 Off=media_player.turn_off:media_player.samsung_the_frame_43;Frame 43 Art=samsungtv_smart.set_art_mode:media_player.samsung_the_frame_43', matrix_sources: '1=Google TV 1;2=Google TV 2;3=Magic Mirror;4=Dashboard;5=Security Cams;6=Wall Plate 1;7=Wall Plate 2;8=Wall Plate 3' }],
   }));
   const child = spawn(process.execPath, [path.join(__dirname, '../neeo_bridge/app/src/index.js')], {
@@ -289,9 +290,31 @@ const check = (cond, msg) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${msg}`);
   check(w && w.value === 15, `warmth slider reads current white temp (got ${JSON.stringify(w)})`);
   void adapter;
 
+  // Blinds group: one slider per shade, Open/Close All
+  const bl = await findDev('HA Kevin Room Blinds');
+  check(!!bl, 'Kevin Room Blinds group device exists');
+  if (bl) {
+    const B = bl.adapterName;
+    const caps = (bl.capabilities || []).filter((c) => c.type === 'slider').map((c) => decodeURIComponent(c.label));
+    console.log('  blinds sliders:', caps.join(', '));
+    calls.length = 0;
+    await getJson(`${base}/device/${B}/blind2/default/40`);
+    await getJson(`${base}/device/${B}/${encodeURIComponent('BLINDS CLOSE')}/default`);
+    await getJson(`${base}/device/${B}/${encodeURIComponent('OPEN 3')}/default`);
+    await getJson(`${base}/device/${B}/${encodeURIComponent('POWER ON')}/default`);
+    const g1 = await getJson(`${base}/device/${B}/blind1/default`);
+    await sleep(500);
+    console.log('  blinds calls:', JSON.stringify(calls));
+    check(caps.length === 3 && caps[0] === 'Main Room' && caps[1] === 'Driveway', 'three sliders with clean names');
+    check(calls[0] === 'cover.set_cover_position cover.shade_driveway_cover {"position":40}', 'slider 2 sets the driveway shade position');
+    check(calls[1] && calls[1].startsWith('cover.close_cover cover.shade_main_room_cover,cover.shade_driveway_cover,cover.shade_front_door_cover'), 'Close All closes all three');
+    check(calls[2] === 'cover.open_cover cover.shade_front_door_cover {}' && calls.length === 3, 'per-shade Open works and POWER ON does nothing');
+    check(g1 && g1.value === 0, 'slider getter reads the shade position');
+  }
   child.kill('SIGTERM');
   await sleep(500);
   haServer.close(); brain.close();
+
   console.log(failures ? `\n${failures} FAILED` : '\nALL PASSED');
   process.exit(failures ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });

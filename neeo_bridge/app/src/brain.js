@@ -18,6 +18,13 @@ const { loadOptions, haConnection } = require('./config');
 const { buildRooms } = require('./model');
 const { buildRoomDevice, buildShadesDevice } = require('./devices');
 const { buildTvDevice } = require('./tv');
+const { buildBlindsGroupDevice } = require('./entity_devices');
+
+// "Shade - Kevin Room Cover" -> "Kevin Room"
+function blindName(id, states) {
+  const n = (states[id] && states[id].attributes.friendly_name) || id.split('.')[1].replace(/_/g, ' ');
+  return n.replace(/^shades?\s*-\s*/i, '').replace(/\s*cover$/i, '').trim() || n;
+}
 const { buildLightDevice, buildShadeDevice } = require('./entity_devices');
 const { startImageServer } = require('./images');
 
@@ -65,6 +72,12 @@ async function main() {
         if (e.domain === 'cover') built.push({ room, single: true, ...buildShadeDevice(e, { ha, states, driverVersion }) });
       } catch (err) { log.error('Device for %s skipped: %s', e.entityId, err.message); }
     }
+  }
+  for (const group of opts.blinds) {
+    try {
+      const covers = group.covers.map((id) => ({ entityId: id, name: blindName(id, states) }));
+      built.push({ room: { name: group.name, entities: [] }, single: true, ...buildBlindsGroupDevice({ name: group.name, covers }, { ha, states, driverVersion }) });
+    } catch (e) { log.error('Blinds "%s" skipped: %s', group.name, e.message); }
   }
   for (const tv of opts.tvs) {
     try {

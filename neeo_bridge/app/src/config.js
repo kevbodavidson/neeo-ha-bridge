@@ -17,6 +17,10 @@ function loadOptions() {
     logLevel: opts.log_level || 'info',
     lightStyle: opts.light_style === 'tile' ? 'tile' : 'lights',
     tvs: (opts.tvs || []).filter((t) => t && t.name && t.remote),
+    // blinds: [{ name: 'Kevin Room Blinds', covers: 'cover.a, cover.b' }]
+    blinds: (opts.blinds || []).filter((b) => b && b.name && b.covers)
+      .map((b) => ({ name: b.name, covers: String(b.covers).split(/[,;\s]+/).filter((c) => c.startsWith('cover.')) }))
+      .filter((b) => b.covers.length),
   };
 }
 
