@@ -192,9 +192,13 @@ function buildTvDevice(tv, ctx) {
   }
 
   if (tv.art_mode) {
-    actions['ART MODE'] = () => (tv.art_mode.startsWith('script.')
-      ? svc('script', 'turn_on', tv.art_mode)
-      : svc('samsungtv_smart', 'set_art_mode', tv.art_mode));
+    // script.x -> run it; switch.x / input_boolean.x -> turn it on; media_player.x -> samsungtv_smart.set_art_mode
+    actions['ART MODE'] = () => {
+      const domain = tv.art_mode.split('.')[0];
+      if (domain === 'script') return svc('script', 'turn_on', tv.art_mode);
+      if (domain === 'switch' || domain === 'input_boolean') return svc(domain, 'turn_on', tv.art_mode);
+      return svc('samsungtv_smart', 'set_art_mode', tv.art_mode);
+    };
   }
 
   // Extra shortcut buttons calling any HA action, e.g. power for a second TV fed by the matrix:
