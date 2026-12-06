@@ -1,5 +1,5 @@
 name: NEEO Bridge
-version: "1.13.1"
+version: "1.14.0"
 slug: neeo_bridge
 description: Shows your Home Assistant rooms (lights, shades, fans, scripts) on NEEO remotes
 url: https://github.com/jac459/neeo2021onward
@@ -44,7 +44,8 @@ schema:
       matrix_outputs: str?
       matrix_sources: str?
       extra_buttons: str?
-      key_style: list(samsung|androidtv)?
+      key_style: list(samsung|androidtv|adb)?
+      volume_step: float?
       volume: str?
       power_extra: str?
       input_list: str?

@@ -30,9 +30,12 @@ const entities = [
   ['sensor.nest_learning_thermostat_4th_gen_humidity', null, null, 'Nest humidity', '48.29', {}],
   ['remote.living_room_google_stream', null, null, 'Living Room TV', 'on', {}],
   ['media_player.85_qled', null, null, '85 QLED', 'off', { source_list: ['digital_tv', 'hdmi2'] }],
-  ['media_player.denon_zone1', null, null, 'Denon Zone 1', 'on', { is_volume_muted: false, source_list: ['AUX1', 'Blu-ray', 'Game', 'HEOS Music', 'Living Room TV', 'TV Audio', 'Tuner'] }],
+  ['media_player.denon_zone1', null, null, 'Denon Zone 1', 'on', { is_volume_muted: false, supported_features: 69004, source_list: ['AUX1', 'Blu-ray', 'Game', 'HEOS Music', 'Living Room TV', 'TV Audio', 'Tuner'] }],
   ['media_player.living_room_google_stream', null, null, 'Living Room TV', 'off', {}],
   ['cover.downstairs_shades', null, null, 'Downstairs Shades', 'open', { current_position: 25, supported_features: 15 }],
+  ['media_player.android_tv_kitchen', null, null, 'Android TV Kitchen', 'on', {}],
+  ['media_player.denon_zone2', null, null, 'Denon Zone 2', 'on', { volume_level: 0.4, is_volume_muted: false, supported_features: 12 }],
+  ['media_player.frame_32', null, null, 'Frame 32', 'off', {}],
   ['light.unlabelled', 'living_room', null, 'Not on NEEO', 'on', {}],
   ['remote.samsung_the_frame_65', 'main_bedroom', null, '65 Frame TV', 'on', {}],
   ['media_player.samsung_the_frame_65_3', 'main_bedroom', null, '65 Samsung Frame Bedroom', 'on', { source_list: ['digital_tv', 'hdmi1', 'hdmi2', 'hdmi3'] }],
@@ -112,7 +115,7 @@ const check = (cond, msg) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${msg}`);
     area_overrides: ['fan.living_room_ceiling_fan=living_room'], log_level: 'info',
     thermostats: [{ name: 'Nest Thermostat', climate: 'climate.nest_learning_thermostat_4th_gen', humidity: 'sensor.nest_learning_thermostat_4th_gen_humidity' }],
     blinds: [{ name: 'Living Room Blinds', covers: 'cover.shade_driveway_cover, cover.shade_front_door_cover', all_cover: 'cover.downstairs_shades' }, { name: 'Kevin Room Blinds', covers: 'cover.shade_main_room_cover, cover.shade_driveway_cover,cover.shade_front_door_cover' }],
-    tvs: [{ name: 'Living Room TV', key_style: 'androidtv', remote: 'remote.living_room_google_stream', power_on: 'media_player.85_qled', power_off: 'media_player.85_qled', state: 'media_player.85_qled', power_extra: 'media_player.denon_zone1, media_player.living_room_google_stream', volume: 'media_player.denon_zone1', inputs: 'media_player.denon_zone1', input_list: 'Living Room TV, TV Audio, Game, Blu-ray' }, { name: 'Frame 65', remote: 'remote.samsung_the_frame_65', power_on: 'media_player.samsung_the_frame_65_3', power_off: 'media_player.65_frame_tv', inputs: 'media_player.samsung_the_frame_65_3', state: 'media_player.samsung_the_frame_65_3', art_mode: 'script.activate65_frame_art_mode', matrix_outputs: '5,8', extra_buttons: 'Frame 43 On=media_player.turn_on:media_player.samsung_the_frame_43;Frame 43 Off=media_player.turn_off:media_player.samsung_the_frame_43;Frame 43 Art=samsungtv_smart.set_art_mode:media_player.samsung_the_frame_43', matrix_sources: '1=Google TV 1;2=Google TV 2;3=Magic Mirror;4=Dashboard;5=Security Cams;6=Wall Plate 1;7=Wall Plate 2;8=Wall Plate 3' }],
+    tvs: [{ name: 'Kitchen TV', key_style: 'adb', remote: 'media_player.android_tv_kitchen', power_on: 'media_player.frame_32', power_off: 'media_player.frame_32', state: 'media_player.frame_32', power_extra: 'media_player.denon_zone2', volume: 'media_player.denon_zone2', matrix_outputs: '2', matrix_sources: '1=Google TV 1;2=Google TV 2' }, { name: 'Living Room TV', key_style: 'androidtv', remote: 'remote.living_room_google_stream', power_on: 'media_player.85_qled', power_off: 'media_player.85_qled', state: 'media_player.85_qled', power_extra: 'media_player.denon_zone1, media_player.living_room_google_stream', volume: 'media_player.denon_zone1', inputs: 'media_player.denon_zone1', input_list: 'Living Room TV, TV Audio, Game, Blu-ray' }, { name: 'Frame 65', remote: 'remote.samsung_the_frame_65', power_on: 'media_player.samsung_the_frame_65_3', power_off: 'media_player.65_frame_tv', inputs: 'media_player.samsung_the_frame_65_3', state: 'media_player.samsung_the_frame_65_3', art_mode: 'script.activate65_frame_art_mode', matrix_outputs: '5,8', extra_buttons: 'Frame 43 On=media_player.turn_on:media_player.samsung_the_frame_43;Frame 43 Off=media_player.turn_off:media_player.samsung_the_frame_43;Frame 43 Art=samsungtv_smart.set_art_mode:media_player.samsung_the_frame_43', matrix_sources: '1=Google TV 1;2=Google TV 2;3=Magic Mirror;4=Dashboard;5=Security Cams;6=Wall Plate 1;7=Wall Plate 2;8=Wall Plate 3' }],
   }));
   const child = spawn(process.execPath, [path.join(__dirname, '../neeo_bridge/app/src/index.js')], {
     env: { ...process.env, DATA_DIR: dataDir, HA_URL: `http://127.0.0.1:${HA_PORT}`, HA_TOKEN: 'test' },
@@ -359,6 +362,31 @@ const check = (cond, msg) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${msg}`);
     await sleep(400);
     check(calls[0] === 'cover.close_cover cover.downstairs_shades {}' && calls[1] === 'cover.set_cover_position cover.shade_driveway_cover {"position":70}', 'blinds: top buttons use the downstairs group, sliders the single shades');
   } else check(false, 'Living Room Blinds device exists');
+
+  // Kitchen TV: ADB keys, volume_set on a zone without volume steps, matrix output 2
+  const kt = await findDev('HA Kitchen TV');
+  check(!!kt, 'Kitchen TV device exists');
+  if (kt) {
+    const K = kt.adapterName;
+    calls.length = 0;
+    for (const b of ['CURSOR LEFT', 'CURSOR ENTER', 'GUIDE', 'BACK', 'VOLUME UP', 'VOLUME UP', 'VOLUME DOWN', 'SOURCE 2', 'POWER ON']) await getJson(`${base}/device/${K}/${encodeURIComponent(b)}/default`);
+    await sleep(500);
+    console.log('  Kitchen calls:\n   - ' + calls.join('\n   - '));
+    const want = [
+      'androidtv.adb_command media_player.android_tv_kitchen {"command":"LEFT"}',
+      'androidtv.adb_command media_player.android_tv_kitchen {"command":"CENTER"}',
+      'androidtv.adb_command media_player.android_tv_kitchen {"command":"MENU"}',
+      'androidtv.adb_command media_player.android_tv_kitchen {"command":"BACK"}',
+      'media_player.volume_set media_player.denon_zone2 {"volume_level":0.42}',
+      'media_player.volume_set media_player.denon_zone2 {"volume_level":0.44}',
+      'media_player.volume_set media_player.denon_zone2 {"volume_level":0.42}',
+      'pyscript.orei_set_route undefined {"input_id":2,"output_id":[2]}',
+      'media_player.turn_on media_player.frame_32 {}',
+      'media_player.turn_on media_player.denon_zone2 {}',
+    ];
+    const missing = want.filter((w) => !calls.includes(w));
+    check(!missing.length, 'Kitchen: ADB arrows/OK/menu/back, stepped volume_set on zone 2, matrix to output 2, power' + (missing.length ? ' MISSING ' + missing.join(' | ') : ''));
+  }
 
   // Blinds group: one slider per shade, Open/Close All
   const bl = await findDev('HA Kevin Room Blinds');

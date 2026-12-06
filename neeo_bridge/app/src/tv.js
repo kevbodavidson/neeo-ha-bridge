@@ -32,6 +32,17 @@ const ANDROID_KEYS = {
 };
 for (let d = 0; d <= 9; d++) ANDROID_KEYS[`DIGIT ${d}`] = String(d);
 
+// NEEO button -> key for the Android TV (ADB) integration's androidtv.adb_command
+const ADB_KEYS = {
+  'VOLUME UP': 'VOLUME_UP', 'VOLUME DOWN': 'VOLUME_DOWN', 'MUTE TOGGLE': 'MUTE',
+  'CURSOR UP': 'UP', 'CURSOR DOWN': 'DOWN', 'CURSOR LEFT': 'LEFT', 'CURSOR RIGHT': 'RIGHT', 'CURSOR ENTER': 'CENTER',
+  MENU: 'MENU', BACK: 'BACK', HOME: 'HOME', GUIDE: 'MENU', 'TV GUIDE': 'SETTINGS', INFO: 'SETTINGS', EXIT: 'HOME',
+  PLAY: 'PLAY_PAUSE', PAUSE: 'PLAY_PAUSE', STOP: 'STOP', REVERSE: 'REWIND', FORWARD: 'FAST_FORWARD',
+  PREVIOUS: 'PREVIOUS', NEXT: 'NEXT',
+  'FUNCTION RED': 'RED', 'FUNCTION GREEN': 'GREEN', 'FUNCTION YELLOW': 'YELLOW', 'FUNCTION BLUE': 'BLUE',
+};
+for (let d = 0; d <= 9; d++) ADB_KEYS[`DIGIT ${d}`] = String(d);
+
 const list = (v) => String(v || '').split(/[,;\n]+/).map((x) => x.trim()).filter(Boolean);
 
 // Bump when the TV button layout changes so the Brain refreshes the device.
@@ -102,17 +113,36 @@ function buildTvDevice(tv, ctx) {
   // Send every key the moment it arrives. Home Assistant's Samsung integration pauses about
   // 1 s *after* each key before its call returns, so waiting for one call before sending the
   // next (or batching keys into one call) makes quick presses pile up behind each other.
-  const key = (k) => svc('remote', 'send_command', tv.remote, { command: k });
+  const adb = /adb/i.test(tv.key_style || '');
+  // Keys: remote.send_command on a remote entity, or androidtv.adb_command on an ADB media_player
+  const key = adb
+    ? (k) => ha.callService('androidtv', 'adb_command', { entity_id: tv.remote }, { command: k })
+      .catch((e) => log.error('androidtv.adb_command %s on %s failed: %s', k, tv.remote, e.message))
+    : (k) => svc('remote', 'send_command', tv.remote, { command: k });
 
-  const android = /android|google/i.test(tv.key_style || '');
-  const keymap = android ? ANDROID_KEYS : SAMSUNG_KEYS;
+  const android = !adb && /android|google/i.test(tv.key_style || '');
+  const keymap = adb ? ADB_KEYS : android ? ANDROID_KEYS : SAMSUNG_KEYS;
   const actions = {};
   for (const [name, k] of Object.entries(keymap)) actions[name] = () => key(k);
 
   // Volume on another device (e.g. an AV receiver's media_player)
   if (tv.volume) {
-    actions['VOLUME UP'] = () => svc('media_player', 'volume_up', tv.volume);
-    actions['VOLUME DOWN'] = () => svc('media_player', 'volume_down', tv.volume);
+    // Step with volume_up/down when the player supports it, else (or when volume_step is set)
+    // with volume_set. The level is tracked here so quick presses add up before HA reports back.
+    const VOLUME_STEP_FEATURE = 1024;
+    const useSet = !!tv.volume_step || !((st(tv.volume).attributes.supported_features || 0) & VOLUME_STEP_FEATURE);
+    const step = Number(tv.volume_step) > 0 ? Number(tv.volume_step) : 0.02;
+    let level = null;
+    let levelAt = 0;
+    const nudgeVolume = (dir) => {
+      const reported = Number(st(tv.volume).attributes.volume_level);
+      if (level === null || Date.now() - levelAt > 3000) level = Number.isFinite(reported) ? reported : 0.3;
+      level = Math.max(0, Math.min(1, Math.round((level + dir * step) * 100) / 100));
+      levelAt = Date.now();
+      return svc('media_player', 'volume_set', tv.volume, { volume_level: level });
+    };
+    actions['VOLUME UP'] = () => (useSet ? nudgeVolume(1) : svc('media_player', 'volume_up', tv.volume));
+    actions['VOLUME DOWN'] = () => (useSet ? nudgeVolume(-1) : svc('media_player', 'volume_down', tv.volume));
     actions['MUTE TOGGLE'] = () => svc('media_player', 'volume_mute', tv.volume, { is_volume_muted: !st(tv.volume).attributes.is_volume_muted });
   }
 
@@ -121,10 +151,10 @@ function buildTvDevice(tv, ctx) {
   const powerAll = (service, main) => Promise.all([main()].concat(together.map((id) => svc(id.split('.')[0], service, id))));
   actions['POWER ON'] = () => powerAll('turn_on', () => (tv.power_on
     ? svc(tv.power_on.split('.')[0], 'turn_on', tv.power_on)
-    : key(android ? 'POWER' : 'KEY_POWERON')));
+    : key(adb || android ? 'POWER' : 'KEY_POWERON')));
   actions['POWER OFF'] = () => powerAll('turn_off', () => (tv.power_off
     ? svc(tv.power_off.split('.')[0], 'turn_off', tv.power_off)
-    : key(android ? 'POWER' : 'KEY_POWEROFF')));
+    : key(adb || android ? 'POWER' : 'KEY_POWEROFF')));
 
   // Inputs: from the inputs entity's source list, else the TV/HDMI keys.
   // input_list limits (and orders) the sources shown, e.g. "Living Room TV, TV Audio, Game"
@@ -139,8 +169,13 @@ function buildTvDevice(tv, ctx) {
     inputLabels[n] = /^INPUT (TV|HDMI \d+)$/.test(n) ? n.replace(/^INPUT /, '') : String(src).slice(0, 24);
   }
   if (!Object.keys(inputs).length) {
-    inputs['INPUT TV'] = () => key('KEY_TV');
-    inputs['INPUT HDMI'] = () => key('KEY_HDMI');
+    if (adb || android) {
+      // A NEEO TV needs at least one input button; the streamer's own input key.
+      inputs['INPUT TV'] = () => (adb ? key('INPUT') : undefined);
+    } else {
+      inputs['INPUT TV'] = () => key('KEY_TV');
+      inputs['INPUT HDMI'] = () => key('KEY_HDMI');
+    }
   }
   Object.assign(actions, inputs);
 
@@ -184,7 +219,7 @@ function buildTvDevice(tv, ctx) {
   for (const g of ['Power', 'Volume', 'Channel Zapper', 'Controlpad', 'Menu and Back', 'Numpad', 'Transport', 'Transport Search', 'Color Buttons']) {
     device.addButtonGroup(g);
   }
-  if (android) device.addButtonGroup('Transport Scan');
+  if (adb || android) device.addButtonGroup('Transport Scan');
   device.addButton({ name: 'HOME', label: 'Home' })
     .addButton({ name: 'GUIDE', label: 'Menu' })
     .addButton({ name: 'TV GUIDE', label: 'TV Guide' })
