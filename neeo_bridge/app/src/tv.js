@@ -168,6 +168,14 @@ function buildTvDevice(tv, ctx) {
     inputs[n] = () => svc('media_player', 'select_source', tv.inputs, { source: src });
     inputLabels[n] = /^INPUT (TV|HDMI \d+)$/.test(n) ? n.replace(/^INPUT /, '') : String(src).slice(0, 24);
   }
+  // Samsung: keep HDMI 1-3 buttons even when the integration's source list leaves one out
+  // (SamsungTV Smart lists only "HDMI 1/HDMI 2" on some Frames); the missing ones use the TV's key.
+  if (!adb && !android && tv.inputs && Object.keys(inputs).length) {
+    for (const n of [1, 2, 3]) {
+      const name = `INPUT HDMI ${n}`;
+      if (!inputs[name]) { inputs[name] = () => key(`KEY_HDMI${n}`); inputLabels[name] = `HDMI ${n}`; }
+    }
+  }
   if (!Object.keys(inputs).length) {
     if (adb || android) {
       // A NEEO TV needs at least one input button; the streamer's own input key.
