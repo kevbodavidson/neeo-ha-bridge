@@ -65,7 +65,7 @@ function guessIcon(name) {
   const rules = [
     [/google|chromecast/, 'google'], [/apple ?tv|apple/, 'apple'], [/roku/, 'television-box'],
     [/fire ?tv|amazon/, 'amazon'], [/shield|nvidia/, 'nvidia'], [/plex/, 'plex'], [/netflix/, 'netflix'],
-    [/mirror/, 'mirror'], [/dashboard/, 'monitor-dashboard'], [/cam|security|cctv/, 'cctv'],
+    [/matrix/, 'video-switch'], [/mirror/, 'mirror'], [/dashboard/, 'monitor-dashboard'], [/cam|security|cctv/, 'cctv'],
     [/wall ?plate|hdmi/, 'video-input-hdmi'], [/xbox/, 'microsoft-xbox'], [/playstation|ps\d/, 'sony-playstation'],
     [/switch|nintendo/, 'nintendo-switch'], [/game|console/, 'gamepad-variant'], [/pc|computer|laptop/, 'laptop'],
     [/cable|sat|dvr|tivo/, 'set-top-box'], [/blu.?ray|dvd/, 'disc-player'], [/music|sonos|audio/, 'music'],
@@ -186,6 +186,31 @@ function buildTvDevice(tv, ctx) {
       inputs['INPUT HDMI'] = () => key('KEY_HDMI');
     }
   }
+  // input_names: rename / hide / order inputs, e.g. "HDMI 1=Matrix;HDMI 2=Google Streamer;TV=-"
+  // The list then shows the new name with the input under it ("Matrix" / "HDMI 1"); "-" hides an input.
+  const inputSub = {};
+  const inputIcons = {};
+  if (tv.input_names) {
+    const order = [];
+    for (const part of String(tv.input_names).split(/[;\n]+/)) {
+      const m = part.match(/^\s*([^=]+?)\s*=\s*(.*?)\s*$/);
+      if (!m) continue;
+      const n = inputName(m[1]);
+      if (!inputs[n]) continue;
+      if (m[2] === '-' || m[2] === '') {
+        if (player || Object.keys(inputs).length > 1) { delete inputs[n]; delete inputLabels[n]; }
+        continue;
+      }
+      inputSub[n] = inputLabels[n] || n.replace(/^INPUT /, '');
+      inputLabels[n] = m[2].slice(0, 24);
+      inputIcons[n] = guessIcon(m[2]);
+      order.push(n);
+    }
+    const reordered = {};
+    for (const n of order.concat(Object.keys(inputs))) if (inputs[n] && !reordered[n]) reordered[n] = inputs[n];
+    for (const k of Object.keys(inputs)) delete inputs[k];
+    Object.assign(inputs, reordered);
+  }
   Object.assign(actions, inputs);
 
   // HDMI matrix sources for this TV (e.g. an OREI matrix driven by a pyscript action).
@@ -284,23 +309,26 @@ function buildTvDevice(tv, ctx) {
       const on = stateEntity ? isOn() : null;
       const rows = [];
       const section = (title) => rows.push({ header: title });
-      section(`${tv.name}${on === null ? '' : on ? ' · on' : ' · off'}`);
-      rows.push({ title: 'Turn on', label: on ? 'Already on' : 'Tap to turn on', actionIdentifier: 'POWER ON', ...icon('power') });
-      rows.push({ title: 'Turn off', label: on === false ? 'Already off' : 'Tap to turn off', actionIdentifier: 'POWER OFF', ...icon('power-off') });
-      if (actions['ART MODE']) rows.push({ title: 'Art Mode', label: 'Show art', actionIdentifier: 'ART MODE', ...icon('palette') });
       const inputNames = Object.keys(inputs);
       if (inputNames.length) {
         section('Inputs');
-        for (const n of inputNames) rows.push({ title: inputLabels[n] || n.replace(/^INPUT /, ''), label: 'TV input', actionIdentifier: n, ...icon(inputIcon(n)) });
+        for (const n of inputNames) {
+          rows.push({ title: inputLabels[n] || n.replace(/^INPUT /, ''), label: inputSub[n] || 'TV input', actionIdentifier: n, ...icon(inputIcons[n] || inputIcon(n)) });
+        }
       }
       if (matrix.sources.length) {
         section('Matrix sources');
         for (const src of matrix.sources) rows.push({ title: src.name, label: `Matrix input ${src.input}`, actionIdentifier: src.button, ...icon(src.icon) });
       }
-      if (extras.length) {
-        section('Other TVs & extras');
+      if (actions['ART MODE'] || extras.length) {
+        section(extras.length ? 'Art Mode & other TVs' : 'Art Mode');
+        if (actions['ART MODE']) rows.push({ title: 'Art Mode', label: `Show art on ${tv.name}`, actionIdentifier: 'ART MODE', ...icon('palette') });
         for (const ex of extras) rows.push({ title: ex.label, label: 'Tap to run', actionIdentifier: ex.button, ...icon(extraIcon(ex.label)) });
       }
+      // Power last
+      section(`Power${on === null ? '' : on ? ' · TV is on' : ' · TV is off'}`);
+      rows.push({ title: 'Turn on', label: on ? 'Already on' : 'Tap to turn on', actionIdentifier: 'POWER ON', ...icon('power') });
+      rows.push({ title: 'Turn off', label: on === false ? 'Already off' : 'Tap to turn off', actionIdentifier: 'POWER OFF', ...icon('power-off') });
       const items = rows.filter((r) => !r.header);
       const list = neeoapi.buildBrowseList({ title: `${tv.name}`, totalMatchingItems: items.length });
       for (const r of rows) {
