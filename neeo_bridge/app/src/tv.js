@@ -46,7 +46,7 @@ for (let d = 0; d <= 9; d++) ADB_KEYS[`DIGIT ${d}`] = String(d);
 const list = (v) => String(v || '').split(/[,;\n]+/).map((x) => x.trim()).filter(Boolean);
 
 // Bump when the TV button layout changes so the Brain refreshes the device.
-const LAYOUT_VERSION = 4;
+const LAYOUT_VERSION = 5;
 
 const ON_STATES = ['on', 'playing', 'paused', 'idle', 'buffering'];
 
@@ -264,6 +264,50 @@ function buildTvDevice(tv, ctx) {
 
   const stateEntity = tv.state || tv.power_on || tv.inputs;
   const isOn = () => ON_STATES.includes(st(stateEntity).state);
+
+  // "TV Actions": one big list (full-width rows with text) instead of many small shortcut buttons.
+  const icon = (name) => (ctx.imageBase ? { thumbnailUri: `${ctx.imageBase}/icon/${name}.png` } : {});
+  const inputIcon = (name) => (/HDMI/.test(name) ? 'video-input-hdmi' : name === 'INPUT TV' ? 'television-classic' : 'import');
+  const extraIcon = (label) => (/art/i.test(label) ? 'palette' : /off/i.test(label) ? 'power-off' : /on\b/i.test(label) ? 'power' : 'gesture-tap');
+  device.addDirectory({ name: 'tvactions', label: 'TV Actions', role: 'ROOT' }, {
+    getter: () => {
+      log.info('TV %s: actions list opened', tv.name);
+      const on = stateEntity ? isOn() : null;
+      const rows = [];
+      const section = (title) => rows.push({ header: title });
+      section(`${tv.name}${on === null ? '' : on ? ' · on' : ' · off'}`);
+      rows.push({ title: 'Turn on', label: on ? 'Already on' : 'Tap to turn on', actionIdentifier: 'POWER ON', ...icon('power') });
+      rows.push({ title: 'Turn off', label: on === false ? 'Already off' : 'Tap to turn off', actionIdentifier: 'POWER OFF', ...icon('power-off') });
+      if (actions['ART MODE']) rows.push({ title: 'Art Mode', label: 'Show art', actionIdentifier: 'ART MODE', ...icon('palette') });
+      const inputNames = Object.keys(inputs);
+      if (inputNames.length) {
+        section('Inputs');
+        for (const n of inputNames) rows.push({ title: inputLabels[n] || n.replace(/^INPUT /, ''), label: 'TV input', actionIdentifier: n, ...icon(inputIcon(n)) });
+      }
+      if (matrix.sources.length) {
+        section('Matrix sources');
+        for (const src of matrix.sources) rows.push({ title: src.name, label: `Matrix input ${src.input}`, actionIdentifier: src.button, ...icon(src.icon) });
+      }
+      if (extras.length) {
+        section('Other TVs & extras');
+        for (const ex of extras) rows.push({ title: ex.label, label: 'Tap to run', actionIdentifier: ex.button, ...icon(extraIcon(ex.label)) });
+      }
+      const items = rows.filter((r) => !r.header);
+      const list = neeoapi.buildBrowseList({ title: `${tv.name}`, totalMatchingItems: items.length });
+      for (const r of rows) {
+        if (r.header) list.addListHeader(r.header);
+        else list.addListItem(r);
+      }
+      return list;
+    },
+    action: (_id, params) => {
+      const id = params && params.actionIdentifier;
+      const fn = actions[id];
+      if (!fn) { log.warn('TV %s: unknown list action %s', tv.name, id); return undefined; }
+      log.info('NEEO TV %s (%s, from list)', id, tv.name);
+      return Promise.resolve().then(fn).catch((e) => log.error('TV %s %s failed: %s', tv.name, id, e.message));
+    },
+  });
   if (stateEntity) device.addPowerStateSensor({ getter: () => isOn() });
 
   device.addButtonHandler((name) => {
