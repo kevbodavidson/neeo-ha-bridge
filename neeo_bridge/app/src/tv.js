@@ -329,7 +329,8 @@ function buildTvDevice(tv, ctx) {
           rows.push({ title: inputLabels[n] || n.replace(/^INPUT /, ''), label: inputSub[n] || 'TV input', actionIdentifier: n, ...icon(inputIcons[n] || inputIcon(n)) });
         }
       }
-      if (matrix.sources.length) {
+      // list_matrix: false keeps the matrix sources out of this list (they stay on the Matrix Sources shortcut)
+      if (matrix.sources.length && tv.list_matrix !== false) {
         section('Matrix sources');
         for (const src of matrix.sources) rows.push({ title: src.name, label: `Matrix input ${src.input}`, actionIdentifier: src.button, ...icon(src.icon) });
       }
