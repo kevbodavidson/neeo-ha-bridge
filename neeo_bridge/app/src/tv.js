@@ -321,7 +321,8 @@ function buildTvDevice(tv, ctx) {
       log.info('TV %s: actions list opened', tv.name);
       const on = stateEntity ? isOn() : null;
       const rows = [];
-      const section = (title) => rows.push({ header: title });
+      // list_headers: false -> one plain list without section titles
+      const section = (title) => { if (tv.list_headers !== false) rows.push({ header: title }); };
       const inputNames = Object.keys(inputs);
       if (inputNames.length) {
         section('Inputs');
