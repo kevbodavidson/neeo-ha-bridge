@@ -88,7 +88,8 @@ async function main() {
     } catch (e) { log.error('Thermostat "%s" skipped: %s', t.name, e.message); }
   }
   // Rooms whose screen is a player-style TV have no TV for the Brain's "which display?" question.
-  if (opts.tvs.some((t) => /player|media/i.test(t.device_style || ''))) {
+  // Always offered: recipes that once picked it must keep finding it.
+  {
     built.push({ room: { name: 'Placeholder', entities: [] }, single: true, ...require('./placeholder').buildPlaceholderDisplay({ driverVersion }) });
   }
   for (const tv of opts.tvs) {
