@@ -442,6 +442,19 @@ function buildTvDevice(tv, ctx) {
       };
       device.addButton({ name: 'COMPANION ART', label: comp.artLabel });
     }
+    // companion_matrix_outputs: "6" -> the companion list's matrix sources go only to these outputs
+    const compOutputs = String(tv.companion_matrix_outputs || '').split(/[,;\s]+/).map(Number).filter((n) => n > 0);
+    const compOut = compOutputs.length ? compOutputs : null;
+    if (compOut) {
+      for (const src of matrix.sources) {
+        actions[`COMPANION SOURCE ${src.input}`] = () => {
+          const [domain, service] = matrix.service.split('.');
+          log.info('TV %s: %s matrix input %d -> outputs %j (%s)', tv.name, comp.name, src.input, compOut, src.name);
+          return ha.callService(domain, service, undefined, { input_id: src.input, output_id: compOut })
+            .catch((e) => log.error('%s failed: %s', matrix.service, e.message));
+        };
+      }
+    }
     // companion_inputs: "HDMI 1;HDMI 2" -> select_source on the companion's media player
     const compInputs = list(tv.companion_inputs).map((src, i) => ({ src, button: `COMPANION INPUT ${i + 1}` }));
     for (const ci of compInputs) {
@@ -462,7 +475,7 @@ function buildTvDevice(tv, ctx) {
         }
         if (matrix.sources.length && tv.companion_matrix !== false) {
           rows.push({ header: 'Matrix' });
-          for (const src of matrix.sources) rows.push({ title: src.name, label: `Matrix input ${src.input}`, actionIdentifier: src.button, ...icon(src.icon) });
+          for (const src of matrix.sources) rows.push({ title: src.name, label: `Matrix input ${src.input}`, actionIdentifier: compOut ? `COMPANION SOURCE ${src.input}` : src.button, ...icon(src.icon) });
         }
         rows.push({ header: `Power · ${comp.name} is ${on ? 'on' : 'off'}` });
         rows.push({ title: 'Turn on', label: on ? 'Already on' : 'Tap to turn on', actionIdentifier: 'COMPANION ON', ...icon('power') });
