@@ -196,6 +196,12 @@ function buildTvDevice(tv, ctx) {
       const m = part.match(/^\s*([^=]+?)\s*=\s*(.*?)\s*$/);
       if (!m) continue;
       const n = inputName(m[1]);
+      // Samsung: an HDMI port the source list doesn't show (e.g. HDMI 4) works through the TV's own key
+      const hdmi = n.match(/^INPUT HDMI (\d+)$/);
+      if (!inputs[n] && hdmi && !adb && !android && !(m[2] === '-' || m[2] === '')) {
+        inputs[n] = () => key(`KEY_HDMI${hdmi[1]}`);
+        inputLabels[n] = `HDMI ${hdmi[1]}`;
+      }
       if (!inputs[n]) continue;
       if (m[2] === '-' || m[2] === '') {
         if (player || Object.keys(inputs).length > 1) { delete inputs[n]; delete inputLabels[n]; }
