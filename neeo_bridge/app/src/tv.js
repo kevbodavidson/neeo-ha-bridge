@@ -441,6 +441,12 @@ function buildTvDevice(tv, ctx) {
       };
       device.addButton({ name: 'COMPANION ART', label: comp.artLabel });
     }
+    // companion_inputs: "HDMI 1;HDMI 2" -> select_source on the companion's media player
+    const compInputs = list(tv.companion_inputs).map((src, i) => ({ src, button: `COMPANION INPUT ${i + 1}` }));
+    for (const ci of compInputs) {
+      actions[ci.button] = () => svc('media_player', 'select_source', comp.power, { source: ci.src });
+      device.addButton({ name: ci.button, label: `${comp.name.split(' ')[0]} ${ci.src}`.slice(0, 24) });
+    }
     device.addButton({ name: 'COMPANION ON', label: `${comp.name} On`.slice(0, 24) })
       .addButton({ name: 'COMPANION OFF', label: `${comp.name} Off`.slice(0, 24) });
     device.addDirectory({ name: 'companionactions', label: comp.name.slice(0, 24) }, {
@@ -448,7 +454,15 @@ function buildTvDevice(tv, ctx) {
         log.info('TV %s: %s list opened', tv.name, comp.name);
         const on = cOn();
         const rows = [];
-        if (comp.art) { rows.push({ header: 'Art Mode' }); rows.push({ title: 'Art Mode', label: `Show art on ${comp.name}`, actionIdentifier: 'COMPANION ART', ...icon('palette') }); }
+        if (compInputs.length || comp.art) {
+          rows.push({ header: 'Inputs' });
+          for (const ci of compInputs) rows.push({ title: ci.src, label: `${comp.name} input`, actionIdentifier: ci.button, ...icon(/hdmi/i.test(ci.src) ? 'video-input-hdmi' : guessIcon(ci.src)) });
+          if (comp.art) rows.push({ title: 'Art Mode', label: `Show art on ${comp.name}`, actionIdentifier: 'COMPANION ART', ...icon('palette') });
+        }
+        if (matrix.sources.length && tv.companion_matrix !== false) {
+          rows.push({ header: 'Matrix' });
+          for (const src of matrix.sources) rows.push({ title: src.name, label: `Matrix input ${src.input}`, actionIdentifier: src.button, ...icon(src.icon) });
+        }
         rows.push({ header: `Power · ${comp.name} is ${on ? 'on' : 'off'}` });
         rows.push({ title: 'Turn on', label: on ? 'Already on' : 'Tap to turn on', actionIdentifier: 'COMPANION ON', ...icon('power') });
         rows.push({ title: 'Turn off', label: on ? 'Tap to turn off' : 'Already off', actionIdentifier: 'COMPANION OFF', ...icon('power-off') });
