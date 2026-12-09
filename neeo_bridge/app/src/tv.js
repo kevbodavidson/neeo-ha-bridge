@@ -104,6 +104,13 @@ function parseExtras(tv) {
   }).filter(Boolean);
 }
 
+function parseCompanion(tv) {
+  if (!tv.companion) return null;
+  const [name, power, art] = String(tv.companion).split('|').map((x) => x.trim());
+  if (!name || !power || !power.includes('.')) return null;
+  return { name, power, art: art && art.includes('.') ? art : null, artLabel: (tv.companion_art_label || `${name.split(' ')[0]} Art`).slice(0, 24) };
+}
+
 function buildTvDevice(tv, ctx) {
   const { ha, states } = ctx;
   const st = (id) => (id && states[id]) || { state: 'unavailable', attributes: {} };
@@ -278,7 +285,7 @@ function buildTvDevice(tv, ctx) {
     .addButton({ name: 'INFO', label: 'Info' })
     .addButton({ name: 'EXIT', label: 'Exit' });
   for (const name of Object.keys(inputs)) device.addButton({ name, label: inputLabels[name] || name.replace(/^INPUT /, '') });
-  if (tv.art_mode) device.addButton({ name: 'ART MODE', label: 'Art Mode' });
+  if (tv.art_mode) device.addButton({ name: 'ART MODE', label: (tv.art_label || 'Art Mode').slice(0, 24) });
   for (const src of matrix.sources) device.addButton({ name: src.button, label: src.name.slice(0, 24) });
   for (const ex of extras) device.addButton({ name: ex.button, label: ex.label.slice(0, 24) });
   if (matrix.sources.length) {
@@ -397,7 +404,7 @@ function buildTvDevice(tv, ctx) {
     actions['PREVIOUS TRACK'] = () => { const e = nowEntity(); return e ? svc('media_player', 'media_previous_track', e) : (actions.PREVIOUS || actions.REVERSE || (() => undefined))(); };
     for (const n of ['SHUFFLE TOGGLE', 'REPEAT TOGGLE', 'CLEAR QUEUE']) actions[n] = () => undefined;
     device.addPlayerWidget({
-      rootDirectory: { name: 'tvactions', label: 'TV Actions', controller: actionsList },
+      rootDirectory: { name: 'tvactions', label: (tv.actions_label || 'TV Actions').slice(0, 24), controller: actionsList },
       volumeController: {
         getter: () => np.volume(),
         setter: (_id, v) => svc('media_player', 'volume_set', volEntity, { volume_level: Math.max(0, Math.min(1, Number(v) / 100)) }),
@@ -414,7 +421,45 @@ function buildTvDevice(tv, ctx) {
       repeatController: { getter: () => false, setter: () => undefined },
     });
   } else {
-    device.addDirectory({ name: 'tvactions', label: 'TV Actions', role: 'ROOT' }, actionsList);
+    device.addDirectory({ name: 'tvactions', label: (tv.actions_label || 'TV Actions').slice(0, 24), role: 'ROOT' }, actionsList);
+  }
+
+  // companion: a second TV fed by the same matrix, with its own list and art button on this device.
+  // "43 Frame|media_player.43_frame_tv|switch.frame_tvs_43_frame_tv_art_mode"
+  const comp = parseCompanion(tv);
+  if (comp) {
+    const cOn = () => ON_STATES.includes(st(comp.power).state);
+    actions['COMPANION ON'] = () => svc(comp.power.split('.')[0], 'turn_on', comp.power);
+    actions['COMPANION OFF'] = () => svc(comp.power.split('.')[0], 'turn_off', comp.power);
+    if (comp.art) {
+      actions['COMPANION ART'] = () => {
+        const d = comp.art.split('.')[0];
+        if (d === 'script') return svc('script', 'turn_on', comp.art);
+        if (d === 'switch' || d === 'input_boolean') return svc(d, 'turn_on', comp.art);
+        return svc('samsungtv_smart', 'set_art_mode', comp.art);
+      };
+      device.addButton({ name: 'COMPANION ART', label: comp.artLabel });
+    }
+    device.addButton({ name: 'COMPANION ON', label: `${comp.name} On`.slice(0, 24) })
+      .addButton({ name: 'COMPANION OFF', label: `${comp.name} Off`.slice(0, 24) });
+    device.addDirectory({ name: 'companionactions', label: comp.name.slice(0, 24) }, {
+      getter: () => {
+        log.info('TV %s: %s list opened', tv.name, comp.name);
+        const on = cOn();
+        const rows = [];
+        if (comp.art) { rows.push({ header: 'Art Mode' }); rows.push({ title: 'Art Mode', label: `Show art on ${comp.name}`, actionIdentifier: 'COMPANION ART', ...icon('palette') }); }
+        rows.push({ header: `Power · ${comp.name} is ${on ? 'on' : 'off'}` });
+        rows.push({ title: 'Turn on', label: on ? 'Already on' : 'Tap to turn on', actionIdentifier: 'COMPANION ON', ...icon('power') });
+        rows.push({ title: 'Turn off', label: on ? 'Tap to turn off' : 'Already off', actionIdentifier: 'COMPANION OFF', ...icon('power-off') });
+        const list = neeoapi.buildBrowseList({ title: comp.name, totalMatchingItems: rows.filter((r) => !r.header).length });
+        for (const r of rows) { if (r.header) list.addListHeader(r.header); else list.addListItem(r); }
+        return list;
+      },
+      action: (_id, params) => {
+        const fn = actions[params && params.actionIdentifier];
+        return fn ? Promise.resolve().then(fn).catch((e) => log.error('%s failed: %s', comp.name, e.message)) : undefined;
+      },
+    });
   }
   if (stateEntity) device.addPowerStateSensor({ getter: () => isOn() });
 
