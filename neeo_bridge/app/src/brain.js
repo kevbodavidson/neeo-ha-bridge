@@ -48,7 +48,9 @@ async function main() {
   const port = Number(process.env.SDK_PORT);
   const driverVersion = Number(process.env.DRIVER_VERSION) || 1;
 
-  const ha = new HomeAssistant(haConnection());
+  const haConn = haConnection();
+  const ha = new HomeAssistant(haConn);
+  require('./images').setHaHttp({ base: haConn.http, token: haConn.token });
   await ha.connect();
   const { rooms, states } = await buildRooms(ha, opts);
 

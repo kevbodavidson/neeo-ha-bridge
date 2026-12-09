@@ -36,6 +36,7 @@ const entities = [
   ['media_player.android_tv_kitchen', null, null, 'Android TV Kitchen', 'on', {}],
   ['media_player.denon_zone2', null, null, 'Denon Zone 2', 'on', { volume_level: 0.4, is_volume_muted: false, supported_features: 12 }],
   ['media_player.frame_32', null, null, 'Frame 32', 'off', {}],
+  ['media_player.kevin_streamer', null, null, 'Kevin Streamer Pro', 'playing', { media_title: 'The Bear', media_series_title: 'Season 3', app_name: 'Hulu', entity_picture: '/api/media_player_proxy/media_player.kevin_streamer?token=abc&cache=1' }],
   ['light.unlabelled', 'living_room', null, 'Not on NEEO', 'on', {}],
   ['remote.samsung_the_frame_65', 'main_bedroom', null, '65 Frame TV', 'on', {}],
   ['media_player.samsung_the_frame_65_3', 'main_bedroom', null, '65 Samsung Frame Bedroom', 'on', { source_list: ['digital_tv', 'hdmi1', 'hdmi2', 'hdmi3'] }],
@@ -45,7 +46,11 @@ const deviceAreas = { dev_lr_hue: 'living_room', dev_sh1: 'living_room', dev_sh2
 const states = Object.fromEntries(entities.map(([id, , , name, state, attrs]) => [id, { entity_id: id, state, attributes: { friendly_name: name, ...attrs } }]));
 const subs = [];
 
-const haServer = http.createServer();
+const haServer = http.createServer((req, res) => {
+  // HA's media player proxy (cover art)
+  if (req.url.startsWith('/api/media_player_proxy/')) { const img = Buffer.from('FAKEJPEGDATA'.repeat(20)); res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Content-Length': img.length }); return res.end(img); }
+  res.writeHead(404); res.end();
+});
 const wss = new WebSocket.Server({ server: haServer, path: '/api/websocket' });
 wss.on('connection', (ws) => {
   ws.send(JSON.stringify({ type: 'auth_required' }));
@@ -115,7 +120,7 @@ const check = (cond, msg) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${msg}`);
     area_overrides: ['fan.living_room_ceiling_fan=living_room'], log_level: 'info',
     thermostats: [{ name: 'Nest Thermostat', climate: 'climate.nest_learning_thermostat_4th_gen', humidity: 'sensor.nest_learning_thermostat_4th_gen_humidity' }],
     blinds: [{ name: 'Living Room Blinds', covers: 'cover.shade_driveway_cover, cover.shade_front_door_cover', all_cover: 'cover.downstairs_shades' }, { name: 'Kevin Room Blinds', covers: 'cover.shade_main_room_cover, cover.shade_driveway_cover,cover.shade_front_door_cover' }],
-    tvs: [{ name: 'Kitchen TV', art_mode: 'switch.frame_32_art_mode', key_style: 'adb', remote: 'media_player.android_tv_kitchen', power_on: 'media_player.frame_32', power_off: 'media_player.frame_32', state: 'media_player.frame_32', power_extra: 'media_player.denon_zone2', volume: 'media_player.denon_zone2', matrix_outputs: '2', matrix_sources: '1=Google TV 1;2=Google TV 2' }, { name: 'Living Room TV', key_style: 'androidtv', remote: 'remote.living_room_google_stream', power_on: 'media_player.85_qled', power_off: 'media_player.85_qled', state: 'media_player.85_qled', power_extra: 'media_player.denon_zone1, media_player.living_room_google_stream', volume: 'media_player.denon_zone1', inputs: 'media_player.denon_zone1', input_list: 'Living Room TV, TV Audio, Game, Blu-ray' }, { name: 'Frame 65', remote: 'remote.samsung_the_frame_65', power_on: 'media_player.samsung_the_frame_65_3', power_off: 'media_player.65_frame_tv', inputs: 'media_player.samsung_the_frame_65_3', state: 'media_player.samsung_the_frame_65_3', art_mode: 'script.activate65_frame_art_mode', matrix_outputs: '5,8', extra_buttons: 'Frame 43 On=media_player.turn_on:media_player.samsung_the_frame_43;Frame 43 Off=media_player.turn_off:media_player.samsung_the_frame_43;Frame 43 Art=samsungtv_smart.set_art_mode:media_player.samsung_the_frame_43', matrix_sources: '1=Google TV 1;2=Google TV 2;3=Magic Mirror;4=Dashboard;5=Security Cams;6=Wall Plate 1;7=Wall Plate 2;8=Wall Plate 3' }],
+    tvs: [{ name: 'Kitchen TV', art_mode: 'switch.frame_32_art_mode', key_style: 'adb', remote: 'media_player.android_tv_kitchen', power_on: 'media_player.frame_32', power_off: 'media_player.frame_32', state: 'media_player.frame_32', power_extra: 'media_player.denon_zone2', volume: 'media_player.denon_zone2', matrix_outputs: '2', matrix_sources: '1=Google TV 1;2=Google TV 2' }, { name: 'Living Room TV', key_style: 'androidtv', remote: 'remote.living_room_google_stream', power_on: 'media_player.85_qled', power_off: 'media_player.85_qled', state: 'media_player.85_qled', power_extra: 'media_player.denon_zone1, media_player.living_room_google_stream', volume: 'media_player.denon_zone1', inputs: 'media_player.denon_zone1', input_list: 'Living Room TV, TV Audio, Game, Blu-ray' }, { name: 'Frame 65', device_style: 'player', now_playing: 'media_player.kevin_streamer', remote: 'remote.samsung_the_frame_65', power_on: 'media_player.samsung_the_frame_65_3', power_off: 'media_player.65_frame_tv', inputs: 'media_player.samsung_the_frame_65_3', state: 'media_player.samsung_the_frame_65_3', art_mode: 'script.activate65_frame_art_mode', matrix_outputs: '5,8', extra_buttons: 'Frame 43 On=media_player.turn_on:media_player.samsung_the_frame_43;Frame 43 Off=media_player.turn_off:media_player.samsung_the_frame_43;Frame 43 Art=samsungtv_smart.set_art_mode:media_player.samsung_the_frame_43', matrix_sources: '1=Google TV 1;2=Google TV 2;3=Magic Mirror;4=Dashboard;5=Security Cams;6=Wall Plate 1;7=Wall Plate 2;8=Wall Plate 3' }],
   }));
   const child = spawn(process.execPath, [path.join(__dirname, '../neeo_bridge/app/src/index.js')], {
     env: { ...process.env, DATA_DIR: dataDir, HA_URL: `http://127.0.0.1:${HA_PORT}`, HA_TOKEN: 'test' },
@@ -182,7 +187,7 @@ const check = (cond, msg) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${msg}`);
   check(calls.length === 5, 'POWER ON (recipe start) does not move shades');
   // TV device: hard keys piped to the Samsung via HA
   const tvItem = search.find((x) => x.item.name === 'HA Frame 65');
-  check(!!tvItem && tvItem.item.type === 'TV', 'Frame 65 is a TV-type NEEO device');
+  check(!!tvItem && (tvItem.item.type === 'TV' || tvItem.item.type === 'MEDIAPLAYER'), 'Frame 65 is a TV (or TV-style media player) NEEO device');
   const tvDef = await getJson(`${base}/db/${tvItem.item.id}`);
   const tvBtns = tvDef.capabilities.filter((c) => c.type === 'button').map((c) => decodeURIComponent(c.name));
   check(['INPUT TV', 'INPUT HDMI 1', 'INPUT HDMI 2', 'INPUT HDMI 3'].every((n) => tvBtns.includes(n)), `inputs from SmartThings source list: ${tvBtns.filter((n) => n.startsWith('INPUT')).join(', ')}`);
@@ -221,6 +226,21 @@ const check = (cond, msg) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${msg}`);
   await sleep(500);
   console.log('  matrix calls:', JSON.stringify(calls));
   check(calls.includes('pyscript.orei_set_route undefined {"input_id":3,"output_id":[5,8]}') && calls.includes('pyscript.orei_set_route undefined {"input_id":1,"output_id":[5,8]}'), 'matrix button and list both route the input to outputs 5 and 8');
+  // Player style: Frame 65 as a media player with TV icon, TV Actions as the player's root list, Now Playing from HA
+  const pdev = await findDev('HA Frame 65');
+  const pget = async (c) => (await getJson(`${base}/device/${pdev.adapterName}/${c}/default`) || {}).value;
+  console.log('  player:', pdev.type, pdev.icon, '| title:', await pget('TITLE_SENSOR'), '| desc:', await pget('DESCRIPTION_SENSOR'), '| playing:', await pget('PLAYING_SENSOR'));
+  check(pdev.type === 'MEDIAPLAYER' && pdev.icon === 'tv', 'Frame 65 is a media player that keeps the TV icon');
+  check(/ROOT/.test(JSON.stringify((pdev.capabilities || []).find((c) => c.type === 'directory' && /tvactions/i.test(c.name)) || {})), 'TV Actions is the player widget root list (its own slide)');
+  check((await pget('TITLE_SENSOR')) === 'The Bear' && (await pget('DESCRIPTION_SENSOR')) === 'Season 3 · Kevin Streamer Pro' && (await pget('PLAYING_SENSOR')) === true, 'Now Playing comes from the Home Assistant player');
+  const artUrl = await pget('COVER_ART_SENSOR');
+  const artOk = await new Promise((res) => http.get(artUrl, (r) => { let n = 0; r.on('data', (d) => (n += d.length)); r.on('end', () => res(r.statusCode === 200 && n === 240)); }).on('error', () => res(false)));
+  check(/\/art\/[A-Za-z0-9_-]+\.jpg$/.test(artUrl || '') && artOk, 'cover art is proxied from Home Assistant');
+  calls.length = 0;
+  await getJson(`${base}/device/${pdev.adapterName}/${encodeURIComponent('PLAY TOGGLE')}/default`);
+  await getJson(`${base}/device/${pdev.adapterName}/VOLUME/default/35`);
+  await sleep(300);
+  check(calls[0] === 'media_player.media_pause media_player.kevin_streamer {}' && /volume_set .* \{"volume_level":0.35\}/.test(calls[1] || ''), 'play/pause goes to the streamer, the volume slider sets TV volume');
   // TV Actions: one list with power, inputs, matrix sources and extras as full-width rows
   const act = await postJ(`${base}/device/${tdid}/tvactions/default`, { browseIdentifier: '', offset: 0, limit: 64 });
   const rowsA = (act.items || []).map((i) => (i.isHeader || !i.actionIdentifier ? '# ' + i.title : i.title + ' [' + i.actionIdentifier + ']'));
@@ -322,6 +342,7 @@ const check = (cond, msg) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${msg}`);
     const T = th.adapterName;
     console.log('  thermostat icon:', th.icon, ' caps:', (th.capabilities || []).map((c) => c.type + ':' + decodeURIComponent(c.label || c.name)).join(', '));
     calls.length = 0;
+    const nBefore = notifications.length;
     await getJson(`${base}/device/${T}/target/default/72`);
     await getJson(`${base}/device/${T}/${encodeURIComponent('CURSOR UP')}/default`);
     await getJson(`${base}/device/${T}/${encodeURIComponent('MODE HEAT')}/default`);
@@ -332,7 +353,7 @@ const check = (cond, msg) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${msg}`);
     console.log('  thermostat calls:', JSON.stringify(calls), 'now:', JSON.stringify(now), 'status:', JSON.stringify(status));
     check(th.icon === 'clima', 'thermostat uses the thermometer icon');
     await sleep(1500);
-    const pwr = notifications.filter((n) => /powerstate/i.test(n.type || '')).map((n) => n.data);
+    const pwr = notifications.slice(nBefore).filter((n) => /powerstate/i.test(n.type || '')).map((n) => n.data).slice(-1);
     console.log('  power notifications:', JSON.stringify(notifications.filter((n) => /POWERSTATE/i.test(JSON.stringify(n))).slice(-3)));
     check(pwr.length > 0 && pwr.every((v) => v === false), 'opening the thermostat recipe reports power off (stays out of Now active)');
     check(calls[0] === 'climate.set_temperature climate.nest_learning_thermostat_4th_gen {"temperature":72}', 'slider sets the temperature');

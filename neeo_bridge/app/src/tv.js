@@ -46,7 +46,7 @@ for (let d = 0; d <= 9; d++) ADB_KEYS[`DIGIT ${d}`] = String(d);
 const list = (v) => String(v || '').split(/[,;\n]+/).map((x) => x.trim()).filter(Boolean);
 
 // Bump when the TV button layout changes so the Brain refreshes the device.
-const LAYOUT_VERSION = 5;
+const LAYOUT_VERSION = 6;
 
 const ON_STATES = ['on', 'playing', 'paused', 'idle', 'buffering'];
 
@@ -121,6 +121,7 @@ function buildTvDevice(tv, ctx) {
     : (k) => svc('remote', 'send_command', tv.remote, { command: k });
 
   const android = !adb && /android|google/i.test(tv.key_style || '');
+  const player = /player|media/i.test(tv.device_style || '');
   const keymap = adb ? ADB_KEYS : android ? ANDROID_KEYS : SAMSUNG_KEYS;
   const actions = {};
   for (const [name, k] of Object.entries(keymap)) actions[name] = () => key(k);
@@ -190,10 +191,12 @@ function buildTvDevice(tv, ctx) {
   // HDMI matrix sources for this TV (e.g. an OREI matrix driven by a pyscript action).
   // matrix_sources: "1=Google TV 1;2=Google TV 2"  matrix_outputs: "5,8"
   const matrix = parseMatrix(tv);
+  let lastMatrix = null; // the matrix source picked last, for Now Playing
   for (const src of matrix.sources) {
     actions[src.button] = () => {
       const [domain, service] = matrix.service.split('.');
       log.info('TV %s: matrix input %d -> outputs %j (%s)', tv.name, src.input, matrix.outputs, src.name);
+      lastMatrix = src;
       return ha.callService(domain, service, undefined, { input_id: src.input, output_id: matrix.outputs })
         .catch((e) => log.error('%s failed: %s', matrix.service, e.message));
     };
@@ -223,14 +226,20 @@ function buildTvDevice(tv, ctx) {
   const device = neeoapi
     .buildDevice(`HA ${tv.name}`)
     .setManufacturer('Home Assistant')
-    .setType('TV')
+    // device_style "player": a media player with a player widget, so TV Actions is its own slide
+    .setType(player ? 'MEDIAPLAYER' : 'TV')
     .addAdditionalSearchToken('home assistant')
     .addAdditionalSearchToken('samsung')
     .addAdditionalSearchToken('tv')
     .setDriverVersion(ctx.driverVersion);
-  for (const g of ['Power', 'Volume', 'Channel Zapper', 'Controlpad', 'Menu and Back', 'Numpad', 'Transport', 'Transport Search', 'Color Buttons']) {
-    device.addButtonGroup(g);
-  }
+  // Keep the TV icon even as a media player (the SDK only offers two custom icons; the remote knows "tv").
+  if (player) device.icon = 'tv';
+  // The player widget brings its own volume and play/pause buttons; don't add those twice.
+  const groups = player
+    ? ['Power', 'Channel Zapper', 'Controlpad', 'Menu and Back', 'Numpad', 'Transport Search', 'Color Buttons']
+    : ['Power', 'Volume', 'Channel Zapper', 'Controlpad', 'Menu and Back', 'Numpad', 'Transport', 'Transport Search', 'Color Buttons'];
+  for (const g of groups) device.addButtonGroup(g);
+  if (player) device.addButton({ name: 'STOP', label: 'Stop' });
   if (adb || android) device.addButtonGroup('Transport Scan');
   device.addButton({ name: 'HOME', label: 'Home' })
     .addButton({ name: 'GUIDE', label: 'Menu' })
@@ -269,7 +278,7 @@ function buildTvDevice(tv, ctx) {
   const icon = (name) => (ctx.imageBase ? { thumbnailUri: `${ctx.imageBase}/icon/${name}.png` } : {});
   const inputIcon = (name) => (/HDMI/.test(name) ? 'video-input-hdmi' : name === 'INPUT TV' ? 'television-classic' : 'import');
   const extraIcon = (label) => (/art/i.test(label) ? 'palette' : /off/i.test(label) ? 'power-off' : /on\b/i.test(label) ? 'power' : 'gesture-tap');
-  device.addDirectory({ name: 'tvactions', label: 'TV Actions', role: 'ROOT' }, {
+  const actionsList = {
     getter: () => {
       log.info('TV %s: actions list opened', tv.name);
       const on = stateEntity ? isOn() : null;
@@ -307,7 +316,72 @@ function buildTvDevice(tv, ctx) {
       log.info('NEEO TV %s (%s, from list)', id, tv.name);
       return Promise.resolve().then(fn).catch((e) => log.error('TV %s %s failed: %s', tv.name, id, e.message));
     },
-  });
+  };
+
+  // ---- Now Playing (player style): from Home Assistant ----
+  // now_playing: media players to show, first one playing wins (e.g. the streamers feeding this TV).
+  const nowIds = list(tv.now_playing);
+  const volEntity = tv.volume || stateEntity;
+  const nowEntity = () => {
+    const ok = (id, states) => states.includes(st(id).state);
+    return nowIds.find((id) => ok(id, ['playing'])) || nowIds.find((id) => ok(id, ['paused', 'buffering']))
+      || nowIds.find((id) => ok(id, ['on', 'idle']) && st(id).attributes.media_title) || null;
+  };
+  const tvSource = () => st(stateEntity).attributes.source || '';
+  const np = {
+    title: () => {
+      const e = nowEntity();
+      if (e) { const a = st(e).attributes; return a.media_title || a.app_name || a.friendly_name || tv.name; }
+      if (stateEntity && !isOn()) return `${tv.name} is off`;
+      return (lastMatrix && lastMatrix.name) || tvSource() || tv.name;
+    },
+    description: () => {
+      const e = nowEntity();
+      if (e) { const a = st(e).attributes; return [a.media_artist || a.media_series_title || a.media_album_name || a.app_name, a.friendly_name].filter(Boolean).join(' · '); }
+      if (stateEntity && !isOn()) return 'Tap Turn on in TV Actions';
+      return [tv.name, lastMatrix ? 'Matrix' : tvSource()].filter(Boolean).join(' · ');
+    },
+    art: () => {
+      const e = nowEntity();
+      const pic = e && st(e).attributes.entity_picture;
+      if (!ctx.imageBase) return '';
+      if (pic) return ctx.imageBase + require('./images').artPath(pic);
+      return `${ctx.imageBase}/icon/${(lastMatrix && lastMatrix.icon) || 'television'}.png`;
+    },
+    playing: () => { const e = nowEntity(); return !!e && st(e).state === 'playing'; },
+    muted: () => !!st(volEntity).attributes.is_volume_muted,
+    volume: () => { const v = Number(st(volEntity).attributes.volume_level); return Number.isFinite(v) ? Math.round(v * 100) : 0; },
+  };
+  if (player) {
+    const playPause = (want) => {
+      const e = nowEntity();
+      if (e) return svc('media_player', want ? 'media_play' : 'media_pause', e);
+      return actions[want ? 'PLAY' : 'PAUSE'] ? actions[want ? 'PLAY' : 'PAUSE']() : undefined;
+    };
+    actions['PLAY TOGGLE'] = () => playPause(!np.playing());
+    actions['NEXT TRACK'] = () => { const e = nowEntity(); return e ? svc('media_player', 'media_next_track', e) : (actions.NEXT || actions.FORWARD || (() => undefined))(); };
+    actions['PREVIOUS TRACK'] = () => { const e = nowEntity(); return e ? svc('media_player', 'media_previous_track', e) : (actions.PREVIOUS || actions.REVERSE || (() => undefined))(); };
+    for (const n of ['SHUFFLE TOGGLE', 'REPEAT TOGGLE', 'CLEAR QUEUE']) actions[n] = () => undefined;
+    device.addPlayerWidget({
+      rootDirectory: { name: 'tvactions', label: 'TV Actions', controller: actionsList },
+      volumeController: {
+        getter: () => np.volume(),
+        setter: (_id, v) => svc('media_player', 'volume_set', volEntity, { volume_level: Math.max(0, Math.min(1, Number(v) / 100)) }),
+      },
+      coverArtController: { getter: () => np.art() },
+      titleController: { getter: () => np.title() },
+      descriptionController: { getter: () => np.description() },
+      playingController: { getter: () => np.playing(), setter: (_id, v) => playPause(v === true || v === 'true') },
+      muteController: {
+        getter: () => np.muted(),
+        setter: (_id, v) => svc('media_player', 'volume_mute', volEntity, { is_volume_muted: v === true || v === 'true' }),
+      },
+      shuffleController: { getter: () => false, setter: () => undefined },
+      repeatController: { getter: () => false, setter: () => undefined },
+    });
+  } else {
+    device.addDirectory({ name: 'tvactions', label: 'TV Actions', role: 'ROOT' }, actionsList);
+  }
   if (stateEntity) device.addPowerStateSensor({ getter: () => isOn() });
 
   device.addButtonHandler((name) => {
@@ -319,19 +393,36 @@ function buildTvDevice(tv, ctx) {
   });
 
   let powerCallbacks = null;
-  device.registerSubscriptionFunction((_update, optional) => { powerCallbacks = optional || null; });
+  let sendUpdate = null;
+  device.registerSubscriptionFunction((update, optional) => { sendUpdate = update; powerCallbacks = optional || null; });
 
   let lastOn = null;
+  const lastNp = {};
   function notify() {
-    if (!powerCallbacks || !stateEntity) return;
-    const on = isOn();
-    if (on === lastOn) return;
-    lastOn = on;
-    const fn = on ? powerCallbacks.powerOnNotificationFunction : powerCallbacks.powerOffNotificationFunction;
-    if (fn) Promise.resolve(fn('default')).catch(() => {});
+    if (powerCallbacks && stateEntity) {
+      const on = isOn();
+      if (on !== lastOn) {
+        lastOn = on;
+        const fn = on ? powerCallbacks.powerOnNotificationFunction : powerCallbacks.powerOffNotificationFunction;
+        if (fn) Promise.resolve(fn('default')).catch(() => {});
+      }
+    }
+    if (!player || !sendUpdate) return;
+    const values = {
+      COVER_ART_SENSOR: np.art(), TITLE_SENSOR: np.title(), DESCRIPTION_SENSOR: np.description(),
+      VOLUME_SENSOR: np.volume(), PLAYING_SENSOR: np.playing(), MUTE_SENSOR: np.muted(),
+    };
+    for (const [component, value] of Object.entries(values)) {
+      if (lastNp[component] === value) continue;
+      lastNp[component] = value;
+      Promise.resolve(sendUpdate({ uniqueDeviceId: 'default', component, value })).catch(() => {});
+    }
   }
+  // A matrix pick changes Now Playing without any HA state change
+  if (player) for (const src of matrix.sources) { const fn = actions[src.button]; actions[src.button] = () => { const r = fn(); setTimeout(notify, 200); return r; }; }
 
-  return { device, notify, entityIds: stateEntity ? [stateEntity] : [], buttonCount: Object.keys(actions).length };
+  const watched = [stateEntity, volEntity, ...nowIds].filter((x, i, arr) => x && arr.indexOf(x) === i);
+  return { device, notify, entityIds: watched, buttonCount: Object.keys(actions).length };
 }
 
 module.exports = { buildTvDevice, inputName, SAMSUNG_KEYS, ANDROID_KEYS, LAYOUT_VERSION, parseMatrix, guessIcon };

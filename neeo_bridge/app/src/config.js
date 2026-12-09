@@ -42,14 +42,14 @@ function supervisorToken() {
 function haConnection() {
   const token = supervisorToken();
   if (token) {
-    return { url: 'ws://supervisor/core/websocket', token, source: 'supervisor' };
+    return { url: 'ws://supervisor/core/websocket', http: 'http://supervisor/core', token, source: 'supervisor' };
   }
   if (!process.env.HA_TOKEN && fs.existsSync('/data/options.json')) {
     throw new Error('Running as a Home Assistant app but no Supervisor token was found. Check that "homeassistant_api: true" is in config.yaml and rebuild the app.');
   }
   // Local development: HA_URL=http://homeassistant.local:8123 HA_TOKEN=<long-lived token>
   const base = (process.env.HA_URL || 'http://homeassistant.local:8123').replace(/\/$/, '');
-  return { url: base.replace(/^http/, 'ws') + '/api/websocket', token: process.env.HA_TOKEN };
+  return { url: base.replace(/^http/, 'ws') + '/api/websocket', http: base, token: process.env.HA_TOKEN };
 }
 
 function readState() {

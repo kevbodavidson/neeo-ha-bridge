@@ -56,6 +56,9 @@ function startImageServer(port) {
       res.writeHead(200, { 'Content-Type': 'image/png', 'Content-Length': icon.length, 'Cache-Control': 'public, max-age=86400' });
       return res.end(icon);
     }
+    // /art/<base64url of an HA entity_picture> : cover art proxied from Home Assistant
+    const art = req.url.match(/^\/art\/([A-Za-z0-9_-]+)(?:\.jpg)?(?:\?.*)?$/);
+    if (art) { proxyArt(Buffer.from(art[1], 'base64url').toString('utf8'), res); return undefined; }
     const m = req.url.match(/^\/swatch\/([0-9a-fA-F]{6})\.png(?:\?.*)?$/);
     if (!m) { res.writeHead(404); return res.end(); }
     const png = swatchPng(m[1].toLowerCase(), /large/.test(req.url) ? 320 : 160);
@@ -94,4 +97,25 @@ function iconPng(name, size = 160) {
 
 const toHex = ([r, g, b]) => [r, g, b].map((v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join('');
 
-module.exports = { startImageServer, swatchPng, iconPng, toHex };
+// Home Assistant HTTP base for cover art (set by the worker): { base: 'http://supervisor/core', token }
+let haHttp = null;
+function setHaHttp(conf) { haHttp = conf; }
+
+function proxyArt(picture, res) {
+  const abs = /^https?:\/\//.test(picture);
+  if (!abs && !haHttp) { res.writeHead(404); res.end(); return; }
+  const url = abs ? picture : haHttp.base + picture;
+  const headers = !abs && haHttp.token ? { Authorization: `Bearer ${haHttp.token}` } : {};
+  fetch(url, { headers, signal: AbortSignal.timeout(8000) })
+    .then(async (r) => {
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      const buf = Buffer.from(await r.arrayBuffer());
+      res.writeHead(200, { 'Content-Type': r.headers.get('content-type') || 'image/jpeg', 'Content-Length': buf.length, 'Cache-Control': 'public, max-age=300' });
+      res.end(buf);
+    })
+    .catch((e) => { log.debug('cover art %s failed: %s', picture.split('?')[0], e.message); res.writeHead(404); res.end(); });
+}
+
+const artPath = (picture) => `/art/${Buffer.from(picture, 'utf8').toString('base64url')}.jpg`;
+
+module.exports = { startImageServer, swatchPng, iconPng, toHex, setHaHttp, artPath };
