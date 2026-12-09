@@ -241,6 +241,8 @@ const check = (cond, msg) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${msg}`);
   await getJson(`${base}/device/${pdev.adapterName}/VOLUME/default/35`);
   await sleep(300);
   check(calls[0] === 'media_player.media_pause media_player.kevin_streamer {}' && /volume_set .* \{"volume_level":0.35\}/.test(calls[1] || ''), 'play/pause goes to the streamer, the volume slider sets TV volume');
+  const ph = await findDev('HA Placeholder Display');
+  check(!!ph && ph.type === 'TV', 'placeholder display (TV type) exists for rooms whose screen is a player-style TV');
   // TV Actions: one list with power, inputs, matrix sources and extras as full-width rows
   const act = await postJ(`${base}/device/${tdid}/tvactions/default`, { browseIdentifier: '', offset: 0, limit: 64 });
   const rowsA = (act.items || []).map((i) => (i.isHeader || !i.actionIdentifier ? '# ' + i.title : i.title + ' [' + i.actionIdentifier + ']'));
