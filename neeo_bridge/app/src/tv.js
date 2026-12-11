@@ -193,6 +193,25 @@ function buildTvDevice(tv, ctx) {
       inputs['INPUT HDMI'] = () => key('KEY_HDMI');
     }
   }
+  // input_keys: a step sequence for an input the TV won't switch to directly, e.g.
+  // "HDMI 4=source:HDMI 1,2500,KEY_SOURCE,1500,KEY_RIGHT,450,KEY_RIGHT,450,KEY_RIGHT,750,KEY_ENTER"
+  // (number = pause in ms, source:X = select that source through HA, anything else = a key)
+  for (const part of String(tv.input_keys || '').split(/;|\n/)) {
+    const m = part.match(/^\s*([^=]+?)\s*=\s*(.+)$/);
+    if (!m) continue;
+    const n = inputName(m[1]);
+    const steps = m[2].split(',').map((x) => x.trim()).filter(Boolean);
+    inputs[n] = async () => {
+      log.info('TV %s: %s via %d steps', tv.name, n, steps.length);
+      for (const step of steps) {
+        if (/^\d+$/.test(step)) await new Promise((r) => setTimeout(r, Number(step)));
+        else if (/^source:/i.test(step)) await svc('media_player', 'select_source', tv.inputs, { source: step.slice(7).trim() });
+        else await key(step);
+      }
+    };
+    if (!inputLabels[n]) inputLabels[n] = n.replace(/^INPUT /, '');
+  }
+
   // input_names: rename / hide / order inputs, e.g. "HDMI 1=Matrix;HDMI 2=Google Streamer;TV=-"
   // The list then shows the new name with the input under it ("Matrix" / "HDMI 1"); "-" hides an input.
   const inputSub = {};
@@ -357,7 +376,9 @@ function buildTvDevice(tv, ctx) {
       const fn = actions[id];
       if (!fn) { log.warn('TV %s: unknown list action %s', tv.name, id); return undefined; }
       log.info('NEEO TV %s (%s, from list)', id, tv.name);
-      return Promise.resolve().then(fn).catch((e) => log.error('TV %s %s failed: %s', tv.name, id, e.message));
+      // Answer the Brain right away; slow actions (key sequences) keep running in the background.
+      Promise.resolve().then(fn).catch((e) => log.error('TV %s %s failed: %s', tv.name, id, e.message));
+      return Promise.resolve(true);
     },
   };
 
