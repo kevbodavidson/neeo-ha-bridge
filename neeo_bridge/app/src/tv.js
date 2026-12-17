@@ -129,6 +129,7 @@ function buildTvDevice(tv, ctx) {
 
   const android = !adb && /android|google/i.test(tv.key_style || '');
   const player = /player|media/i.test(tv.device_style || '');
+  const hideActive = tv.now_active === false;
   const keymap = adb ? ADB_KEYS : android ? ANDROID_KEYS : SAMSUNG_KEYS;
   const actions = {};
   for (const [name, k] of Object.entries(keymap)) actions[name] = () => key(k);
@@ -539,7 +540,7 @@ function buildTvDevice(tv, ctx) {
   let lastOn = null;
   const lastNp = {};
   function notify() {
-    if (powerCallbacks && stateEntity) {
+    if (powerCallbacks && stateEntity && !hideActive) {
       const on = isOn();
       if (on !== lastOn) {
         lastOn = on;
@@ -560,6 +561,9 @@ function buildTvDevice(tv, ctx) {
   }
   // A matrix pick changes Now Playing without any HA state change
   if (player) for (const src of matrix.sources) { const fn = actions[src.button]; actions[src.button] = () => { const r = fn(); setTimeout(notify, 200); return r; }; }
+
+  // now_active: false -> never show this TV in the remote's "Now active" bar
+  if (hideActive) require('./nowactive').hideFromNowActive(device, actions, `HA ${tv.name}`);
 
   const watched = [stateEntity, volEntity, ...nowIds].filter((x, i, arr) => x && arr.indexOf(x) === i);
   return { device, notify, entityIds: watched, buttonCount: Object.keys(actions).length };
