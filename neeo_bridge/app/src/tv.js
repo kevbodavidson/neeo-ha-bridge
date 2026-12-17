@@ -157,9 +157,27 @@ function buildTvDevice(tv, ctx) {
   // Everything else that turns on and off with the TV (receiver, streamer...)
   const together = list(tv.power_extra);
   const powerAll = (service, main) => Promise.all([main()].concat(together.map((id) => svc(id.split('.')[0], service, id))));
+  // Steps: number = pause (ms), source:X = select that source on the TV, route:N = matrix input N
+  // to this TV's matrix outputs, anything else = a key on the key remote.
+  const runSteps = async (steps) => {
+    for (const step of steps) {
+      if (/^\d+$/.test(step)) await new Promise((r) => setTimeout(r, Number(step)));
+      else if (/^source:/i.test(step)) await svc('media_player', 'select_source', tv.inputs || tv.power_on, { source: step.slice(7).trim() });
+      else if (/^route:\d+$/i.test(step)) {
+        const [domain, service] = matrix.service.split('.');
+        await ha.callService(domain, service, undefined, { input_id: Number(step.slice(6)), output_id: matrix.outputs })
+          .catch((e) => log.error('%s failed: %s', matrix.service, e.message));
+      } else await key(step);
+    }
+  };
+  // power_on_steps: what to do once the TV is turning on, e.g. "4000,source:HDMI 1,route:1"
+  const onSteps = String(tv.power_on_steps || '').split(',').map((x) => x.trim()).filter(Boolean);
   actions['POWER ON'] = () => powerAll('turn_on', () => (tv.power_on
     ? svc(tv.power_on.split('.')[0], 'turn_on', tv.power_on)
-    : key(adb || android ? 'POWER' : 'KEY_POWERON')));
+    : key(adb || android ? 'POWER' : 'KEY_POWERON'))).then((r) => {
+    if (onSteps.length) runSteps(onSteps).catch((e) => log.error('TV %s power-on steps failed: %s', tv.name, e.message));
+    return r;
+  });
   actions['POWER OFF'] = () => powerAll('turn_off', () => (tv.power_off
     ? svc(tv.power_off.split('.')[0], 'turn_off', tv.power_off)
     : key(adb || android ? 'POWER' : 'KEY_POWEROFF')));
@@ -201,14 +219,7 @@ function buildTvDevice(tv, ctx) {
     if (!m) continue;
     const n = inputName(m[1]);
     const steps = m[2].split(',').map((x) => x.trim()).filter(Boolean);
-    inputs[n] = async () => {
-      log.info('TV %s: %s via %d steps', tv.name, n, steps.length);
-      for (const step of steps) {
-        if (/^\d+$/.test(step)) await new Promise((r) => setTimeout(r, Number(step)));
-        else if (/^source:/i.test(step)) await svc('media_player', 'select_source', tv.inputs, { source: step.slice(7).trim() });
-        else await key(step);
-      }
-    };
+    inputs[n] = () => { log.info('TV %s: %s via %d steps', tv.name, n, steps.length); return runSteps(steps); };
     if (!inputLabels[n]) inputLabels[n] = n.replace(/^INPUT /, '');
   }
 
